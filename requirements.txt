@@ -1,13 +1,13 @@
-modelscope==1.13.0
-datasets==2.14.5
-numpy==1.23.5
-packaging==21.3
+modelscope==1.26.0
+datasets==3.2.0
+numpy==1.26.4
+packaging==24.1
 addict==2.4.0
 transformers==4.52.4
-torch==2.2.2
+torch==2.6.0
 sentencepiece==0.2.0
 soundfile==0.13.1
-torchaudio==2.2.2
+torchaudio==2.6.0
 pyyaml==6.0.1
 fastapi==0.110.2
 uvicorn==0.29.0
@@ -15,3 +15,7 @@ PyMySQL==1.1.0
 python-multipart==0.0.9
 librosa==0.10.1
 loguru==0.7.2
+pyarrow==20.0.0
+Pillow==10.4.0
+simplejson==3.20.1
+sortedcontainers==2.4.0

@@ -18,5 +18,12 @@ services:
     volumes:
       # 配置文件目录
       - ./data:/app/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
 networks:
   default:
