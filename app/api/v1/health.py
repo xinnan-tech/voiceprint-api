@@ -15,9 +15,7 @@ router = APIRouter()
     response_model=dict,
     description="检查服务运行状态，需要提供正确的密钥",
 )
-async def health_check(
-    key: str = Query(..., description="访问密钥", example="your-secret-key")
-):
+async def health_check():
     """
     健康检查接口
 
@@ -32,14 +30,6 @@ async def health_check(
     """
     start_time = time.time()
     logger.start("健康检查请求")
-
-    # 验证密钥
-    key_check_start = time.time()
-    if key != settings.api_token:
-        logger.warning(f"健康检查接口收到无效密钥: {key}")
-        raise HTTPException(status_code=401, detail="密钥验证失败")
-    key_check_time = time.time() - key_check_start
-    logger.info(f"密钥验证完成，耗时: {key_check_time:.3f}秒")
 
     try:
         count_start = time.time()

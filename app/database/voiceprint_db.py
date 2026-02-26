@@ -1,11 +1,13 @@
 import numpy as np
 import time
 from typing import Dict, List, Optional
-from .connection import db_connection
+
+from sqlalchemy import func, select
 from ..core.logger import get_logger
+from .service import db_service
+from .models import VoicePrint
 
 logger = get_logger(__name__)
-
 
 class VoiceprintDB:
     """声纹数据库操作类，负责声纹特征的存储与读取"""
@@ -21,22 +23,27 @@ class VoiceprintDB:
         Returns:
             bool: 操作是否成功
         """
+        from sqlalchemy.dialects.postgresql import insert
+
         try:
-            with db_connection.get_cursor() as cursor:
-                sql = """
-                INSERT INTO voiceprints (speaker_id, feature_vector)
-                VALUES (%s, %s)
-                ON DUPLICATE KEY UPDATE feature_vector=VALUES(feature_vector)
-                """
-                cursor.execute(sql, (speaker_id, emb.tobytes()))
+            with db_service.with_session() as session:
+                insert_stmt = insert(VoicePrint).values(
+                    speaker_id=speaker_id,
+                    feature_vector=emb.tobytes()
+                ).on_conflict_do_nothing("voiceprints_speaker_id_key")  # 避免重复插入
+                session.exec(insert_stmt)
+                session.commit()
                 logger.success(f"声纹特征保存成功: {speaker_id}")
-                return True
+                return True                
         except Exception as e:
             logger.fail(f"保存声纹特征失败 {speaker_id}: {e}")
             return False
 
     def get_voiceprints(
-        self, speaker_ids: Optional[List[str]] = None
+        self,
+        speaker_ids: Optional[List[str]] = None,
+        offset: int = 0,
+        limit: int = 100,
     ) -> Dict[str, np.ndarray]:
         """
         获取指定说话人ID的声纹特征（如未指定则获取全部）
@@ -54,28 +61,20 @@ class VoiceprintDB:
             else "全量查询"
         )
         logger.info(f"开始数据库查询: {query_type}")
-
         try:
-            with db_connection.get_cursor() as cursor:
+            with db_service.with_session() as session:
+                select_stmt = select(VoicePrint)
                 if speaker_ids:
-                    format_strings = ",".join(["%s"] * len(speaker_ids))
-                    sql = f"SELECT speaker_id, feature_vector FROM voiceprints WHERE speaker_id IN ({format_strings})"
-                    cursor.execute(sql, tuple(speaker_ids))
-                else:
-                    sql = "SELECT speaker_id, feature_vector FROM voiceprints"
-                    cursor.execute(sql)
+                    select_stmt = select_stmt.where(VoicePrint.speaker_id.in_(speaker_ids))
 
-                fetch_start = time.time()
-                results = cursor.fetchall()
-                fetch_time = time.time() - fetch_start
-                logger.info(
-                    f"数据库查询完成，获取到{len(results)}条记录，查询耗时: {fetch_time:.3f}秒"
-                )
+                select_stmt = select_stmt.offset(offset)
+                select_stmt = select_stmt.limit(limit)
+                results = session.exec(select_stmt).all()
 
                 # 将数据库中的二进制特征转为numpy数组
                 convert_start = time.time()
                 voiceprints = {
-                    row[0]: np.frombuffer(row[1], dtype=np.float32) for row in results
+                    row.speaker_id: np.frombuffer(row.feature_vector, dtype=np.float32) for row in results
                 }
                 convert_time = time.time() - convert_start
                 logger.info(f"数据转换完成，转换耗时: {convert_time:.3f}秒")
@@ -101,10 +100,14 @@ class VoiceprintDB:
             bool: 操作是否成功
         """
         try:
-            with db_connection.get_cursor() as cursor:
-                sql = "DELETE FROM voiceprints WHERE speaker_id = %s"
-                cursor.execute(sql, (speaker_id,))
-                if cursor.rowcount > 0:
+            with db_service.with_session() as session:
+                delete_stmt = (
+                    select(VoicePrint).where(VoicePrint.speaker_id == speaker_id)
+                )
+                result = session.exec(delete_stmt).first()
+                if result:
+                    session.delete(result)
+                    session.commit()
                     logger.info(f"声纹特征删除成功: {speaker_id}")
                     return True
                 else:
@@ -125,12 +128,10 @@ class VoiceprintDB:
         logger.info("开始查询声纹特征总数...")
 
         try:
-            with db_connection.get_cursor() as cursor:
-                sql = "SELECT COUNT(*) FROM voiceprints"
-                cursor.execute(sql)
-                result = cursor.fetchone()
-                count = result[0] if result else 0
-
+            with db_service.with_session() as session:
+                count_smts = select(func.count(VoicePrint.id))
+                count_result = session.exec(count_smts).first()
+                count = count_result[0] if count_result else 0
                 total_time = time.time() - start_time
                 logger.info(f"声纹特征总数查询完成: {count}，耗时: {total_time:.3f}秒")
                 return count

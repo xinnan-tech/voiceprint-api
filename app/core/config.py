@@ -21,20 +21,126 @@ class Settings:
         """
         config_path = Path("data/.voiceprint.yaml")
         if not config_path.exists():
-            logger.error("配置文件 data/.voiceprint.yaml 未找到，请先配置。")
-            raise RuntimeError("请先配置 data/.voiceprint.yaml")
+            config = {}
+        else:
+            with open(config_path, "r", encoding="utf-8") as f:
+                config = yaml.safe_load(f)
 
-        with open(config_path, "r", encoding="utf-8") as f:
-            config = yaml.safe_load(f)
+        # 设置日志级别，优先环境变量
+        logging_level = os.environ.get("LOGGING_LEVEL", config.get("logging", {}).get("level", "INFO"))
+        logging_level = logging_level.upper()
+
+        if logging_level not in ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]:
+            logger.warning(f"无效的日志级别: {logging_level}，默认使用INFO")
+            logging_level = "INFO"
+
+        logging_dir = os.environ.get("LOGGING_DIR", config.get("logging", {}).get("path", "logs"))
+
+        config["logging"] = {
+            **config.get("logging", {}),
+            "level": logging_level,
+            "path": logging_dir,
+        }
 
         # 检查authorization字段
         if "server" not in config:
             config["server"] = {}
 
-        authorization = config["server"].get("authorization", "")
+        listen_port = os.environ.get("LISTEN_PORT", config["server"].get("port", 8005))
+        config["server"]["port"] = int(listen_port)
+
+        # 获取认证
+        authorization = os.environ.get(
+            "ACCESS_APIKEY", config["server"].get("authorization", "")
+        )
+
+        # 设置数据库类型
+        database_type = os.environ.get("DATABASE_TYPE", 
+            config.get("database", {}).get("type", "postgresql")
+        ).lower()
+
+        database_pool_size = os.environ.get(
+            "DATABASE_POOL_SIZE", config.get("database", {}).get("pool_size", 5)
+        )
+        database_max_overflow = os.environ.get(
+            "DATABASE_MAX_OVERFLOW", config.get("database", {}).get("max_overflow", 10)
+        )
+        database_echo = os.environ.get(
+            "DATABASE_ECHO", config.get("database", {}).get("echo", False)
+        )
+
+        # 根据数据库类型加载对应的配置
+        if database_type == "postgresql":
+            database_url = os.environ.get(
+                "DATABASE_URL",
+                config.get("postgresql", {}).get(
+                    "url", "postgresql://user:password@localhost:5432/voiceprint_db"
+                )
+            )
+            config["database"] = {
+                "type": "postgresql",
+                "url": database_url,
+                "pool_size": int(database_pool_size),
+                "max_overflow": int(database_max_overflow),
+                "echo": database_echo in ["true", "1", "yes"]
+            }
+        elif database_type == "mysql":
+            mysql_url = os.environ.get(
+                "DATABASE_URL",
+                config.get("database", {}).get("url", "")
+            )
+            if mysql_url:
+                config["database"] = {
+                    "type": "mysql",
+                    "url": mysql_url,
+                    "pool_size": int(database_pool_size),
+                    "max_overflow": int(database_max_overflow),
+                    "echo": database_echo in ["true", "1", "yes"]
+                }
+            else:
+                mysql_config = config.get("mysql", {})
+                mysql_config["host"] = os.environ.get(
+                    "MYSQL_HOST", mysql_config.get("host", "localhost")
+                )
+                mysql_config["port"] = int(os.environ.get(
+                    "MYSQL_PORT", mysql_config.get("port", 3306)
+                ))
+                mysql_config["user"] = os.environ.get(
+                    "MYSQL_USER", mysql_config.get("user", "root")
+                )
+                mysql_config["password"] = os.environ.get(
+                    "MYSQL_PASSWORD", mysql_config.get("password", "")
+                )
+                mysql_config["database"] = os.environ.get(
+                    "MYSQL_DATABASE", mysql_config.get("database", "voiceprint_db")
+                )
+                config["database"] = {
+                    "type": "mysql",
+                    "url": f"mysql+pymysql://{mysql_config['user']}:{mysql_config['password']}@{mysql_config['host']}:{mysql_config['port']}/{mysql_config['database']}",
+                    "pool_size": int(database_pool_size),
+                    "max_overflow": int(database_max_overflow),
+                    "echo": database_echo in ["true", "1", "yes"]
+                }
+        else:
+            logger.error(f"不支持的数据库类型: {database_type}")
+            raise ValueError(f"不支持的数据库类型: {database_type}")
+
+        similarity_threshold = os.environ.get(
+            "SIMILARITY_THRESHOLD",
+            config.get("voiceprint", {}).get("similarity_threshold", 0.2)
+        )
+
+        target_sample_rate = os.environ.get(
+            "TARGET_SAMPLE_RATE",
+            config.get("voiceprint", {}).get("target_sample_rate", 16000)
+        )
+        config["voiceprint"] = {
+            "similarity_threshold": float(similarity_threshold),
+            "target_sample_rate": int(target_sample_rate)
+        }
 
         # 如果authorization为空或长度不足32位，生成新的UUID
-        if not authorization or len(str(authorization)) < 32:
+        if config_path.exists() and (not authorization or len(str(authorization)) < 32):
             new_authorization = str(uuid.uuid4())
             config["server"]["authorization"] = new_authorization
 
@@ -53,9 +159,24 @@ class Settings:
         return self._config.get("server", {})
 
     @property
-    def mysql(self) -> Dict[str, Any]:
-        """MySQL数据库配置"""
-        return self._config.get("mysql", {})
+    def database_url(self) -> str:
+        """数据库URL配置"""
+        return self._config.get("database", {}).get("url", "")
+
+    @property
+    def pool_size(self) -> int:
+        """数据库连接池大小"""
+        return self._config.get("database", {}).get("pool_size", 5)
+
+    @property
+    def max_overflow(self) -> int:
+        """数据库连接池最大溢出数量"""
+        return self._config.get("database", {}).get("max_overflow", 10)
+
+    @property
+    def database_echo(self) -> bool:
+        """数据库引擎是否输出SQL语句"""
+        return self._config.get("database", {}).get("echo", False)
 
     @property
     def voiceprint(self) -> Dict[str, Any]:

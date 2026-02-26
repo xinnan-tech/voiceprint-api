@@ -1,0 +1,8 @@
+{
+  "python-envs.defaultEnvManager": "ms-python.python:conda",
+  "python-envs.defaultPackageManager": "ms-python.python:conda",
+  // 禁用go
+  "go.useLanguageServer": false,
+  "go.vetOnSave": "off",
+  "go.coverOnSave": false,
+}

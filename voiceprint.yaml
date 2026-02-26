@@ -17,3 +17,7 @@ mysql:
   password: "123456"
   # 数据库名
   database: "voiceprint_db"
+
+postgresql:
+  # PostgreSQL数据库主机地址
+  url: "postgresql://postgres:123456@localhost:5432/voiceprint_db"

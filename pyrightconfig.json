@@ -1,0 +1,15 @@
+{
+  "typeCheckingMode": "off",
+  "reportUnusedImport": "none",
+  "reportGeneralTypeIssues": "none",
+  "include": ["**/*.py"],
+  "exclude": [
+    "**/.*",
+    "**/.git/**",
+    "**/node_modules/**",
+    "**/__pycache__/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/.venv/**"
+  ]
+}
