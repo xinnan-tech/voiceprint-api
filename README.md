@@ -57,4 +57,4 @@ snz1dpctl alone start voiceprint-api
 ## 📚 API文档
 
 启动服务后，访问以下地址查看API文档：
-- Swagger UI: http://localhost:8005/voiceprint/docs
+- Swagger UI: http://localhost:6008/voiceprint/docs

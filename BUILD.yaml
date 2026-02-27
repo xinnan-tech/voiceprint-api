@@ -18,7 +18,7 @@ service:
 
   # 端口定义
   ports:
-  - 8005:8005
+  - 6008:6008
 
   # GPU定义
   gpu: all
@@ -37,8 +37,8 @@ service:
   - LOGGING_LEVEL=INFO
   # 禁用日志文件输出，仅直接输出到控制台
   - LOGGING_DIR=disabled
-  # 监听端口，默认为8005
-  - LISTEN_PORT=8005
+  # 监听端口，默认为6008
+  - LISTEN_PORT=6008
   # 数据库连接配置，使用环境变量方式配置数据库连接信息
   - DATABASE_URL="postgresql://{{ .Postgres.Admin.Username }}:{{ .Postgres.Admin.Password }}@{{ .Postgres.Host }}:{{ .Postgres.Port }}/voiceprint"
   # 数据库连接池大小，默认为5
