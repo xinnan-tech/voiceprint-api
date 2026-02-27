@@ -56,7 +56,7 @@ service:
 
   # 心跳检查
   healthcheck:
-    url: http://localhost:8005/voiceprint/health
+    url: http://localhost:6008/voiceprint/health
     interval: 10s
     timeout: 30s
     period: 60s
