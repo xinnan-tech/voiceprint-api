@@ -7,54 +7,52 @@
 ## 🛠️ 安装和配置
 
 ### 1. 安装依赖
-```bash
-conda remove -n voiceprint-api --all -y
-conda create -n voiceprint-api python=3.10 -y
-conda activate voiceprint-api
-pip config set global.index-url https://mirrors.aliyun.com/pypi/simple/
 
-pip install -r requirements.txt
+```bash
+# 下载依赖模型
+modelscope download iic/speech_campplus_sv_zh-cn_3dspeaker_16k
+# 添加数据库服务
+snz1dpctl profile add postgres@14.10
+# 添加声纹识别服务
+snz1dpctl profile add voiceprint-api@0.0.4 \
+  --volume /root/.cache/modelscope/hub/models/iic/speech_campplus_sv_zh-cn_3dspeaker_16k:/app/.modelscope/models/iic/speech_campplus_sv_zh-cn_3dspeaker_16k:z \
+  --overlay
 ```
 
 ### 2. 数据库配置
-创建MySQL数据库和表：
-```sql
-CREATE DATABASE voiceprint_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
-USE voiceprint_db;
+使用PostgreSQL作为数据库，确保已安装并运行PostgreSQL服务:
 
-CREATE TABLE voiceprints (
-    id INT AUTO_INCREMENT PRIMARY KEY,
-    speaker_id VARCHAR(255) NOT NULL UNIQUE,
-    feature_vector LONGBLOB NOT NULL,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    INDEX idx_speaker_id (speaker_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+```bash
+snz1dpctl alone start postgres
 ```
+
+并创建一个名为 `voiceprint` 的数据库：
+
+```bash
+snz1dpctl alone exec -ti postgres -- \
+  psql -U postgres -c "CREATE DATABASE voiceprint;"
+```
+
+### 3. 服务启动
+
+```bash
+snz1dpctl alone start voiceprint-api
+```
+
+> **注意**: 确保在启动服务前，数据库服务已正确配置并运行。
 
 ### 4. 配置文件
-复制voiceprint.yaml到data目录，并编辑 `data/.voiceprint.yaml`：
-```yaml
-mysql:
-  host: "127.0.0.1"
-  port: 3306
-  user: "root"
-  password: "your_password"
-  database: "voiceprint_db"
-```
 
-## 🚀 启动服务
+使用环境变量方式配置数据库连接信息。
 
-### 开发环境
-```bash
-python -m app.main
-```
-
-### 生产环境
-```bash
-python start_server.py
-```
+- `DATABASE_URL` 数据库连接配置，使用环境变量方式配置数据库连接信息。
+  默认为`postgresql://postgres:snz1dp9527@postgres:5432/voiceprint`
+- `DATABASE_POOL_SIZE` 数据库连接池大小，默认为`5`
+- `DATABASE_MAX_OVERFLOW` 数据库连接池最大溢出数量，默认为`10`
+- `DATABASE_ECHO` 是否启用SQL回显，默认为`false`
+- `SIMILARITY_THRESHOLD` 相似度阈值，默认为`0.6`，范围为0到1，值越大表示更严格的匹配要求
+- `TARGET_SAMPLE_RATE` 语音样本的采样率，默认为`16000`，单位为Hz
 
 ## 📚 API文档
 
