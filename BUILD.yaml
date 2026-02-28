@@ -47,8 +47,8 @@ service:
   - DATABASE_MAX_OVERFLOW=10
   # 是否启用SQL回显，默认为false
   - DATABASE_ECHO=false
-  # 相似度阈值，默认为0.6，范围为0到1，值越大表示更严格的匹配要求
-  - SIMILARITY_THRESHOLD=0.6
+  # 相似度阈值，默认为0.2，范围为0到1，值越大表示更严格的匹配要求
+  - SIMILARITY_THRESHOLD=0.2
   # 语音样本的采样率，默认为16000，单位为Hz
   - TARGET_SAMPLE_RATE=16000
   # 模型缓存目录，默认为/app/.modelscope

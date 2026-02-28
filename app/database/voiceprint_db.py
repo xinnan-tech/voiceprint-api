@@ -74,7 +74,7 @@ class VoiceprintDB:
                 # 将数据库中的二进制特征转为numpy数组
                 convert_start = time.time()
                 voiceprints = {
-                    row.speaker_id: np.frombuffer(row.feature_vector, dtype=np.float32) for row in results
+                    row[0].speaker_id: np.frombuffer(row[0].feature_vector, dtype=np.float32) for row in results
                 }
                 convert_time = time.time() - convert_start
                 logger.info(f"数据转换完成，转换耗时: {convert_time:.3f}秒")
@@ -117,9 +117,12 @@ class VoiceprintDB:
             logger.error(f"删除声纹特征失败 {speaker_id}: {e}")
             return False
 
-    def count_voiceprints(self) -> int:
+    def count_voiceprints(self, speaker_ids: Optional[List[str]] = None) -> int:
         """
         获取声纹特征总数
+
+        Args:
+            speaker_ids: 说话人ID列表（可选）
 
         Returns:
             int: 声纹特征总数
@@ -130,6 +133,8 @@ class VoiceprintDB:
         try:
             with db_service.with_session() as session:
                 count_smts = select(func.count(VoicePrint.id))
+                if speaker_ids:
+                    count_smts = count_smts.where(VoicePrint.speaker_id.in_(speaker_ids))
                 count_result = session.exec(count_smts).first()
                 count = count_result[0] if count_result else 0
                 total_time = time.time() - start_time

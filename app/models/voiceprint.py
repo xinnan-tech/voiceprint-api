@@ -20,6 +20,13 @@ class VoiceprintRegisterResponse(BaseModel):
     class Config:
         json_schema_extra = {"example": {"success": True, "msg": "已登记: user_001"}}
 
+class VoiceprintSpeakerPageResponse(BaseModel):
+    """说话人列表响应模型"""
+
+    offset: int
+    total: int
+    data: List[str]
+
 
 class VoiceprintIdentifyRequest(BaseModel):
     """声纹识别请求模型"""

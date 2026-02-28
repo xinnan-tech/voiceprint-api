@@ -139,17 +139,10 @@ class Settings:
             "target_sample_rate": int(target_sample_rate)
         }
 
-        # 如果authorization为空或长度不足32位，生成新的UUID
-        if config_path.exists() and (not authorization or len(str(authorization)) < 32):
-            new_authorization = str(uuid.uuid4())
-            config["server"]["authorization"] = new_authorization
-
-            # 更新配置文件
-            with open(config_path, "w", encoding="utf-8") as f:
-                yaml.dump(config, f, default_flow_style=False, allow_unicode=True)
-
-            logger.info(f"已自动生成新的authorization密钥: {new_authorization}")
-            logger.info("配置文件已更新，请妥善保管此密钥")
+        config["server"] = {
+            **config.get("server", {}),
+            "authorization": authorization
+        }
 
         return config
 

@@ -2,7 +2,7 @@ import numpy as np
 import torch
 import time
 import threading
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 from modelscope.pipelines import pipeline
 from modelscope.utils.constant import Tasks
 from ..core.config import settings
@@ -343,9 +343,12 @@ class VoiceprintService:
         """
         return voiceprint_db.delete_voiceprint(speaker_id)
 
-    def get_voiceprint_count(self) -> int:
+    def get_voiceprint_count(self, speaker_ids: Optional[List[str]] = None) -> int:
         """
         获取声纹总数
+
+        Args:
+            speaker_ids: 说话人ID列表（可选）
 
         Returns:
             int: 声纹总数
@@ -354,7 +357,7 @@ class VoiceprintService:
         logger.info("开始获取声纹总数...")
 
         try:
-            count = voiceprint_db.count_voiceprints()
+            count = voiceprint_db.count_voiceprints(speaker_ids)
             total_time = time.time() - start_time
             logger.info(f"声纹总数获取完成: {count}，耗时: {total_time:.3f}秒")
             return count
@@ -363,6 +366,31 @@ class VoiceprintService:
             logger.error(f"获取声纹总数失败，总耗时: {total_time:.3f}秒，错误: {e}")
             raise
 
+    def get_voiceprint_list(
+        self, speaker_ids: Optional[List[str]] = None,
+        offset: int = 0, limit: int = 100
+    ) -> List[str]:
+        """
+        获取声纹列表
+
+        Args:
+            speaker_ids: 说话人ID列表（可选）
+
+        Returns:
+            List[str]: 说话人ID列表
+        """
+        start_time = time.time()
+        logger.info("开始获取声纹列表...")
+
+        try:
+            voiceprints = voiceprint_db.get_voiceprints(speaker_ids, offset, limit)
+            total_time = time.time() - start_time
+            logger.info(f"声纹列表获取完成，共{len(voiceprints)}个，耗时: {total_time:.3f}秒")
+            return list(voiceprints.keys())
+        except Exception as e:
+            total_time = time.time() - start_time
+            logger.error(f"获取声纹列表失败，总耗时: {total_time:.3f}秒，错误: {e}")
+            raise
 
 # 全局声纹服务实例
 voiceprint_service = VoiceprintService()

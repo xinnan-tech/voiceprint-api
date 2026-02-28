@@ -12,7 +12,8 @@
       "console": "integratedTerminal",
       "env": {
         "LOGGING_LEVEL": "DEBUG",
-        "DATABASE_URL": "postgresql://postgres:snz1dp9527@localhost:5432/testflow",
+        "DATABASE_URL": "postgresql://postgres:snz1dp9527@localhost:5432/voiceprint",
+        "LISTEN_PORT": "6008"
       }
     }
   ]

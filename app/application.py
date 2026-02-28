@@ -76,7 +76,7 @@ def create_app() -> FastAPI:
     """创建FastAPI应用实例"""
 
     # 创建安全模式
-    security = HTTPBearer(description="接口令牌")
+    security = HTTPBearer(description="接口令牌", auto_error=False)
     lifespan = get_lifespan()
 
     # 创建应用

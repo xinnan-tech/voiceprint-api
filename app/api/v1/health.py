@@ -34,7 +34,7 @@ async def health_check():
     try:
         count_start = time.time()
         logger.info("开始获取声纹统计信息...")
-        count = voiceprint_service.get_voiceprint_count()
+        count = voiceprint_service.get_voiceprint_count(["test"])
         count_time = time.time() - count_start
         logger.info(f"声纹统计信息获取完成，总数: {count}，耗时: {count_time:.3f}秒")
 

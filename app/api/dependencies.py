@@ -7,7 +7,7 @@ from ..core.logger import get_logger
 logger = get_logger(__name__)
 
 # 创建HTTPBearer实例
-security = HTTPBearer(description="接口令牌")
+security = HTTPBearer(description="接口令牌", auto_error=False)
 
 
 def get_authorization_token(
@@ -25,8 +25,8 @@ def get_authorization_token(
     Raises:
         HTTPException: 令牌无效时抛出401错误
     """
-    verify_token(credentials.credentials)
-    return credentials.credentials
+    verify_token(credentials.credentials if credentials else None)
+    return credentials.credentials if credentials else None
 
 
 # 类型别名，用于依赖注入
