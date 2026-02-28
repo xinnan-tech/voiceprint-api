@@ -102,7 +102,7 @@ def create_app() -> FastAPI:
     app.include_router(api_router, prefix="/voiceprint")
 
     # 自定义OpenAPI文档路径
-    @app.get("/voiceprint/openapi.json", include_in_schema=False)
+    @app.get("/openapi.json", include_in_schema=False)
     async def custom_openapi():
         """自定义OpenAPI JSON路径"""
         if app.openapi_schema:
@@ -116,22 +116,22 @@ def create_app() -> FastAPI:
         return app.openapi_schema
 
     # 自定义Swagger UI文档
-    @app.get("/voiceprint/docs", include_in_schema=False)
+    @app.get("/docs", include_in_schema=False)
     async def custom_swagger_ui_html():
         """自定义Swagger UI文档页面"""
         return get_swagger_ui_html(
-            openapi_url="/voiceprint/openapi.json",
+            openapi_url="/openapi.json",
             title=app.title + " - Swagger UI",
             swagger_js_url="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.9.0/swagger-ui-bundle.js",
             swagger_css_url="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5.9.0/swagger-ui.css",
         )
 
     # 自定义ReDoc文档
-    @app.get("/voiceprint/redoc", include_in_schema=False)
+    @app.get("/redoc", include_in_schema=False)
     async def custom_redoc_html():
         """自定义ReDoc文档页面"""
         return get_redoc_html(
-            openapi_url="/voiceprint/openapi.json",
+            openapi_url="/openapi.json",
             title=app.title + " - ReDoc",
             redoc_js_url="https://cdn.jsdelivr.net/npm/redoc@2.1.3/bundles/redoc.standalone.js",
         )
@@ -140,12 +140,12 @@ def create_app() -> FastAPI:
     @app.get("/", include_in_schema=False)
     def root():
         """根路径，自动跳转到API文档"""
-        return RedirectResponse(url="/voiceprint/docs")
+        return RedirectResponse(url="/docs")
 
     # /voiceprint/ 跳转到 /voiceprint/docs
     @app.get("/voiceprint/", include_in_schema=False)
     def voiceprint_root():
-        return RedirectResponse(url="/voiceprint/docs")
+        return RedirectResponse(url="/docs")
     return app
 
 # 创建应用实例
