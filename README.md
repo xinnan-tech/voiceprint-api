@@ -51,10 +51,13 @@ snz1dpctl alone start voiceprint-api
 - `DATABASE_POOL_SIZE` 数据库连接池大小，默认为`5`
 - `DATABASE_MAX_OVERFLOW` 数据库连接池最大溢出数量，默认为`10`
 - `DATABASE_ECHO` 是否启用SQL回显，默认为`false`
-- `SIMILARITY_THRESHOLD` 相似度阈值，默认为`0.6`，范围为0到1，值越大表示更严格的匹配要求
+- `SIMILARITY_THRESHOLD` 相似度阈值，默认为`0.2`，范围为0到1，值越大表示更严格的匹配要求
 - `TARGET_SAMPLE_RATE` 语音样本的采样率，默认为`16000`，单位为Hz
 
 ## 📚 API文档
 
 启动服务后，访问以下地址查看API文档：
-- Swagger UI: http://localhost:6008/voiceprint/docs
+
+- Swagger UI: http://localhost:6008/docs
+- ReDoc: http://localhost:6008/redoc
+- OpenAPI JSON: http://localhost:6008/openapi.json
