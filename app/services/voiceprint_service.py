@@ -275,7 +275,18 @@ class VoiceprintService:
             # 获取候选声纹特征
             db_query_start = time.time()
             logger.debug("开始查询数据库获取候选声纹特征...")
-            voiceprints = voiceprint_db.get_voiceprints(speaker_ids)
+            max_limit = 100 # 每次查询的最大记录数
+            curr_offset = 0
+            voiceprints = {}
+            while True:
+                batch_voiceprints = voiceprint_db.get_voiceprints(speaker_ids, curr_offset, max_limit)
+                if not batch_voiceprints:
+                    break
+                voiceprints.update(batch_voiceprints)
+                if len(batch_voiceprints) < max_limit:
+                    break  # 已经查询完所有记录
+                curr_offset += max_limit
+
             db_query_time = time.time() - db_query_start
             logger.debug(
                 f"数据库查询完成，获取到{len(voiceprints)}个声纹特征，耗时: {db_query_time:.3f}秒"

@@ -2,6 +2,7 @@ from fastapi import APIRouter, File, Query, UploadFile, Form, HTTPException, Dep
 from fastapi.security import HTTPBearer
 from typing import List, Optional
 import time
+from ...utils.audio_utils import audio_processor
 from ...services.voiceprint_service import voiceprint_service
 from ...api.dependencies import AuthorizationToken
 from ...models.voiceprint import (
@@ -132,12 +133,11 @@ async def register_voiceprint(
         VoiceprintRegisterResponse: 注册结果
     """
     try:
-        # 验证文件类型
-        if not file.filename.lower().endswith(".wav"):
-            raise HTTPException(status_code=400, detail="只支持WAV格式音频文件")
-
         # 读取音频数据
         audio_bytes = await file.read()
+
+        if not audio_processor.validate_audio_file(audio_bytes):
+            raise HTTPException(status_code=400, detail="无效的音频文件，请检查格式、采样率和时长")
 
         # 注册声纹
         success = voiceprint_service.register_voiceprint(speaker_id, audio_bytes)
