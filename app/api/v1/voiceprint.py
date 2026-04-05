@@ -8,6 +8,7 @@ from ...api.dependencies import AuthorizationToken
 from ...models.voiceprint import (
     VoiceprintRegisterResponse,
     VoiceprintIdentifyResponse,
+    VoiceprintCandidateScore,
     VoiceprintSpeakerPageResponse
 )
 from ...core.logger import get_logger
@@ -143,7 +144,7 @@ async def register_voiceprint(
         success = voiceprint_service.register_voiceprint(speaker_id, audio_bytes)
 
         if success:
-            return VoiceprintRegisterResponse(success=True, msg=f"已登记: {speaker_id}")
+            return VoiceprintRegisterResponse(success=True, msg=f"声纹登记成功", id=speaker_id)
         else:
             raise HTTPException(status_code=500, detail="声纹注册失败")
 
@@ -164,6 +165,7 @@ async def register_voiceprint(
 async def identify_voiceprint(
     token: AuthorizationToken,
     speaker_ids: str = Form(..., description="候选说话人ID，逗号分隔"),
+    top_k: int = Form(3, ge=1, description="返回前K个候选评分"),
     file: UploadFile = File(..., description="WAV音频文件"),
 ):
     """
@@ -181,12 +183,8 @@ async def identify_voiceprint(
     logger.info(f"开始声纹识别请求 - 候选说话人: {speaker_ids}, 文件: {file.filename}")
 
     try:
-        # 验证文件类型
-        validation_start = time.time()
-        if not file.filename.lower().endswith(".wav"):
-            raise HTTPException(status_code=400, detail="只支持WAV格式音频文件")
-        validation_time = time.time() - validation_start
-        logger.info(f"文件类型验证完成，耗时: {validation_time:.3f}秒")
+        # 读取音频数据
+        audio_bytes = await file.read()
 
         # 解析候选说话人ID
         parse_start = time.time()
@@ -198,29 +196,36 @@ async def identify_voiceprint(
             f"候选说话人ID解析完成，共{len(candidate_ids)}个，耗时: {parse_time:.3f}秒"
         )
 
-        # 读取音频数据
-        read_start = time.time()
-        audio_bytes = await file.read()
-        read_time = time.time() - read_start
-        logger.info(
-            f"音频文件读取完成，大小: {len(audio_bytes)}字节，耗时: {read_time:.3f}秒"
-        )
-
         # 识别声纹
         identify_start = time.time()
         logger.info("开始调用声纹识别服务...")
-        match_name, match_score = voiceprint_service.identify_voiceprint(
-            candidate_ids, audio_bytes
+        top_results = voiceprint_service.identify_voiceprint(
+            candidate_ids, audio_bytes, top_k=top_k
         )
         identify_time = time.time() - identify_start
         logger.info(f"声纹识别服务调用完成，耗时: {identify_time:.3f}秒")
 
+        if top_results:
+            match_name, match_score = top_results[0]
+            # 保持兼容：当最高分低于阈值时，speaker_id返回空字符串
+            if match_score < voiceprint_service.similarity_threshold:
+                match_name = ""
+        else:
+            match_name, match_score = "", 0.0
+
         total_time = time.time() - start_time
         logger.info(
-            f"声纹识别请求完成，总耗时: {total_time:.3f}秒，识别结果: {match_name}, 分数: {match_score:.4f}"
+            f"声纹识别请求完成，总耗时: {total_time:.3f}秒，TopK: {len(top_results)}, 识别结果: {match_name}, 分数: {match_score:.4f}"
         )
 
-        return VoiceprintIdentifyResponse(speaker_id=match_name, score=match_score)
+        return VoiceprintIdentifyResponse(
+            speaker_id=match_name,
+            score=match_score,
+            candidates=[
+                VoiceprintCandidateScore(speaker_id=name, score=score)
+                for name, score in top_results
+            ],
+        )
 
     except HTTPException:
         total_time = time.time() - start_time

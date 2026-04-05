@@ -237,8 +237,10 @@ class VoiceprintService:
                 audio_processor.cleanup_temp_file(audio_path)
 
     def identify_voiceprint(
-        self, speaker_ids: List[str], audio_bytes: bytes
-    ) -> Tuple[str, float]:
+        self, speaker_ids: List[str],
+        audio_bytes: bytes,
+        top_k: int = 3
+    ) -> List[Tuple[str, float]]:
         """
         识别声纹
 
@@ -247,7 +249,7 @@ class VoiceprintService:
             audio_bytes: 音频字节数据
 
         Returns:
-            Tuple[str, float]: (识别出的说话人ID, 相似度分数)
+            List[Tuple[str, float]]: 按分数降序排列的前top_k条评估结果
         """
         start_time = time.time()
         logger.info(f"开始声纹识别流程，候选说话人数量: {len(speaker_ids)}")
@@ -257,7 +259,7 @@ class VoiceprintService:
             # 简化音频验证
             if len(audio_bytes) < 1000:
                 logger.warning("音频文件过小")
-                return "", 0.0
+                return []
 
             # 处理音频文件
             audio_process_start = time.time()
@@ -294,7 +296,7 @@ class VoiceprintService:
 
             if not voiceprints:
                 logger.info("未找到候选说话人声纹")
-                return "", 0.0
+                return []
 
             # 计算相似度
             similarity_start = time.time()
@@ -310,10 +312,16 @@ class VoiceprintService:
 
             # 找到最佳匹配
             if not similarities:
-                return "", 0.0
+                return []
 
-            match_name = max(similarities, key=similarities.get)
-            match_score = similarities[match_name]
+            # 生成前top_k个候选（按分数降序）
+            sorted_candidates = sorted(
+                similarities.items(), key=lambda item: item[1], reverse=True
+            )
+            effective_top_k = max(1, top_k)
+            top_candidates = sorted_candidates[:effective_top_k]
+
+            match_name, match_score = top_candidates[0]
 
             # 检查是否超过阈值
             if match_score < self.similarity_threshold:
@@ -322,18 +330,18 @@ class VoiceprintService:
                 )
                 total_time = time.time() - start_time
                 logger.info(f"声纹识别流程完成，总耗时: {total_time:.3f}秒")
-                return "", match_score
+                return top_candidates
 
             total_time = time.time() - start_time
             logger.info(
-                f"识别到说话人: {match_name}, 分数: {match_score:.4f}, 总耗时: {total_time:.3f}秒"
+                f"识别到说话人: {match_name}, 分数: {match_score:.4f}, TopK: {len(top_candidates)}, 总耗时: {total_time:.3f}秒"
             )
-            return match_name, match_score
+            return top_candidates
 
         except Exception as e:
             total_time = time.time() - start_time
             logger.error(f"声纹识别异常，总耗时: {total_time:.3f}秒，错误: {e}")
-            return "", 0.0
+            raise e
         finally:
             # 清理临时文件
             cleanup_start = time.time()

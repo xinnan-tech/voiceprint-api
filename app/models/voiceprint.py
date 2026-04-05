@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from typing import List, Optional
 
 
@@ -16,6 +16,7 @@ class VoiceprintRegisterResponse(BaseModel):
 
     success: bool
     msg: str
+    id: str
 
     class Config:
         json_schema_extra = {"example": {"success": True, "msg": "已登记: user_001"}}
@@ -37,11 +38,32 @@ class VoiceprintIdentifyRequest(BaseModel):
         json_schema_extra = {"example": {"speaker_ids": "user_001,user_002,user_003"}}
 
 
-class VoiceprintIdentifyResponse(BaseModel):
-    """声纹识别响应模型"""
+class VoiceprintCandidateScore(BaseModel):
+    """声纹候选评分模型"""
 
     speaker_id: str
     score: float
 
     class Config:
         json_schema_extra = {"example": {"speaker_id": "user_001", "score": 0.85}}
+
+
+class VoiceprintIdentifyResponse(BaseModel):
+    """声纹识别响应模型"""
+
+    speaker_id: str
+    score: float
+    candidates: List[VoiceprintCandidateScore] = Field(default_factory=list)
+
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "speaker_id": "user_001",
+                "score": 0.85,
+                "candidates": [
+                    {"speaker_id": "user_001", "score": 0.85},
+                    {"speaker_id": "user_002", "score": 0.72},
+                    {"speaker_id": "user_003", "score": 0.61},
+                ],
+            }
+        }
