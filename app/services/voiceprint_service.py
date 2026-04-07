@@ -304,7 +304,8 @@ class VoiceprintService:
             similarities = {}
             for name, emb in voiceprints.items():
                 similarity = self.calculate_similarity(test_emb, emb)
-                similarities[name] = similarity
+                if similarity is not None and similarity >= self.similarity_threshold:
+                    similarities[name] = similarity
             similarity_time = time.time() - similarity_start
             logger.debug(
                 f"相似度计算完成，共计算{len(similarities)}个，耗时: {similarity_time:.3f}秒"
