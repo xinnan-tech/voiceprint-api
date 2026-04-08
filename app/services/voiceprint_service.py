@@ -1,7 +1,9 @@
+import os
 import numpy as np
 import torch
 import time
 import threading
+from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 from modelscope.pipelines import pipeline
 from modelscope.utils.constant import Tasks
@@ -13,15 +15,25 @@ from ..utils.audio_utils import audio_processor
 logger = get_logger(__name__)
 
 
+@dataclass
+class VoiceprintRegisterResult:
+    """声纹注册执行结果。"""
+
+    success: bool
+    real_speaker_id: Optional[str] = None
+
+
 class VoiceprintService:
     """声纹识别服务类"""
 
-    def __init__(self):
+    def __init__(self, initialize_pipeline: bool = True):
         self._pipeline = None
         self.similarity_threshold = settings.similarity_threshold
+        self.sample_similarity_threshold = settings.sample_similarity_threshold
         self._pipeline_lock = threading.Lock()  # 添加线程锁
-        self._init_pipeline()
-        self._warmup_model()  # 添加模型预热
+        if initialize_pipeline:
+            self._init_pipeline()
+            self._warmup_model()  # 添加模型预热
 
     def _init_pipeline(self) -> None:
         """初始化声纹识别模型"""
@@ -194,23 +206,65 @@ class VoiceprintService:
             logger.error(f"相似度计算失败: {e}")
             return 0.0
 
-    def register_voiceprint(self, speaker_id: str, audio_bytes: bytes) -> bool:
+    def _find_real_speaker_id(
+        self,
+        emb: np.ndarray,
+        candidate_speaker_ids: Optional[List[str]],
+    ) -> Optional[str]:
+        """从候选正式声纹中匹配真实说话人。"""
+        if not candidate_speaker_ids:
+            return None
+
+        voiceprints, real_speaker_map = voiceprint_db.get_voiceprints(
+            candidate_speaker_ids,
+            0,
+            max(1, len(candidate_speaker_ids)),
+            is_temp=False,
+        )
+        if not voiceprints:
+            return None
+
+        matched_speaker_id = None
+        matched_score = self.sample_similarity_threshold
+        matched_speakers = []
+        for candidate_speaker_id, candidate_emb in voiceprints.items():
+            similarity = self.calculate_similarity(emb, candidate_emb)
+            if similarity >= matched_score:
+                matched_speakers.append((candidate_speaker_id, similarity))
+
+        sorted_speakers = sorted(matched_speakers, key=lambda x: x[1], reverse=True)
+        if sorted_speakers:
+            matched_speaker_id = sorted_speakers[0][0]
+        else:
+            matched_speaker_id = None
+        return matched_speaker_id
+
+    def register_voiceprint(
+        self,
+        speaker_id: str,
+        audio_bytes: bytes,
+        *,
+        is_temp: bool = True,
+        candidate_speaker_ids: Optional[List[str]] = None,
+    ) -> VoiceprintRegisterResult:
         """
         注册声纹
 
         Args:
             speaker_id: 说话人ID
             audio_bytes: 音频字节数据
+            is_temp: 是否保存为临时声纹
+            candidate_speaker_ids: 自动关联时使用的候选说话人ID列表
 
         Returns:
-            bool: 注册是否成功
+            VoiceprintRegisterResult: 注册是否成功及自动关联结果
         """
         audio_path = None
         try:
             # 简化音频验证，只做基本检查
             if len(audio_bytes) < 1000:  # 文件太小
                 logger.warning(f"音频文件过小: {speaker_id}")
-                return False
+                return VoiceprintRegisterResult(success=False)
 
             # 处理音频文件
             audio_path = audio_processor.ensure_16k_wav(audio_bytes)
@@ -218,19 +272,32 @@ class VoiceprintService:
             # 提取声纹特征
             emb = self.extract_voiceprint(audio_path)
 
+            # 获取真实说话人ID（如果候选列表提供了）
+            real_speaker_id = self._find_real_speaker_id(emb, candidate_speaker_ids)
+
             # 保存到数据库
-            success = voiceprint_db.save_voiceprint(speaker_id, emb)
+            success = voiceprint_db.save_voiceprint(
+                speaker_id, emb,
+                is_temp=is_temp,
+                real_speaker_id=real_speaker_id,
+                audio_bytes=audio_bytes,
+            )
 
             if success:
-                logger.info(f"声纹注册成功: {speaker_id}")
+                logger.info(
+                    f"声纹注册成功: {speaker_id}, 自动关联: {real_speaker_id or '无'}"
+                )
             else:
                 logger.error(f"声纹注册失败: {speaker_id}")
 
-            return success
+            return VoiceprintRegisterResult(
+                success=success,
+                real_speaker_id=real_speaker_id,
+            )
 
         except Exception as e:
             logger.error(f"声纹注册异常 {speaker_id}: {e}")
-            return False
+            return VoiceprintRegisterResult(success=False)
         finally:
             # 清理临时文件
             if audio_path:
@@ -280,11 +347,15 @@ class VoiceprintService:
             max_limit = 100 # 每次查询的最大记录数
             curr_offset = 0
             voiceprints = {}
+            real_speaker_map = {}
             while True:
-                batch_voiceprints = voiceprint_db.get_voiceprints(speaker_ids, curr_offset, max_limit)
+                batch_voiceprints, batch_real_speaker_map = voiceprint_db.get_voiceprints(
+                    speaker_ids, curr_offset, max_limit
+                )
                 if not batch_voiceprints:
                     break
                 voiceprints.update(batch_voiceprints)
+                real_speaker_map.update(batch_real_speaker_map)
                 if len(batch_voiceprints) < max_limit:
                     break  # 已经查询完所有记录
                 curr_offset += max_limit
@@ -305,7 +376,9 @@ class VoiceprintService:
             for name, emb in voiceprints.items():
                 similarity = self.calculate_similarity(test_emb, emb)
                 if similarity is not None and similarity >= self.similarity_threshold:
-                    similarities[name] = similarity
+                    similarities[real_speaker_map.get(name, name)] = similarity
+
+            # 记录相似度计算耗时和结果数量
             similarity_time = time.time() - similarity_start
             logger.debug(
                 f"相似度计算完成，共计算{len(similarities)}个，耗时: {similarity_time:.3f}秒"
@@ -322,6 +395,7 @@ class VoiceprintService:
             effective_top_k = max(1, top_k)
             top_candidates = sorted_candidates[:effective_top_k]
 
+            # 记录最佳匹配结果
             match_name, match_score = top_candidates[0]
 
             # 检查是否超过阈值
@@ -337,6 +411,7 @@ class VoiceprintService:
             logger.info(
                 f"识别到说话人: {match_name}, 分数: {match_score:.4f}, TopK: {len(top_candidates)}, 总耗时: {total_time:.3f}秒"
             )
+            self.touch_voiceprints([speaker_id for speaker_id, _ in top_candidates])
             return top_candidates
 
         except Exception as e:
@@ -389,7 +464,7 @@ class VoiceprintService:
     def get_voiceprint_list(
         self, speaker_ids: Optional[List[str]] = None,
         offset: int = 0, limit: int = 100
-    ) -> List[str]:
+    ) -> tuple[List[str], Dict[str, str]]:
         """
         获取声纹列表
 
@@ -403,14 +478,21 @@ class VoiceprintService:
         logger.info("开始获取声纹列表...")
 
         try:
-            voiceprints = voiceprint_db.get_voiceprints(speaker_ids, offset, limit)
+            voiceprints, real_speaker_map = voiceprint_db.get_voiceprints(speaker_ids, offset, limit)
             total_time = time.time() - start_time
             logger.info(f"声纹列表获取完成，共{len(voiceprints)}个，耗时: {total_time:.3f}秒")
-            return list(voiceprints.keys())
+            return list(voiceprints.keys()), real_speaker_map
         except Exception as e:
             total_time = time.time() - start_time
             logger.error(f"获取声纹列表失败，总耗时: {total_time:.3f}秒，错误: {e}")
             raise
 
+    def touch_voiceprints(self, speaker_ids: List[str]) -> int:
+        """刷新指定说话人的最后使用时间。"""
+        return voiceprint_db.touch_voiceprints(speaker_ids)
+
 # 全局声纹服务实例
-voiceprint_service = VoiceprintService()
+voiceprint_service = VoiceprintService(
+    initialize_pipeline=os.environ.get("VOICEPRINT_SKIP_MODEL_INIT", "").lower()
+    not in {"1", "true", "yes"}
+)

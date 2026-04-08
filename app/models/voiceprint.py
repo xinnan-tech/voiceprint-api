@@ -6,20 +6,29 @@ class VoiceprintRegisterRequest(BaseModel):
     """声纹注册请求模型"""
 
     speaker_id: str
+    is_temp: bool = True
+    candidate_speaker_ids: Optional[str] = None
 
     class Config:
-        json_schema_extra = {"example": {"speaker_id": "user_001"}}
+        json_schema_extra = {
+            "example": {
+                "speaker_id": "user_001",
+                "is_temp": True,
+                "candidate_speaker_ids": "user_001,user_002",
+            }
+        }
 
 
 class VoiceprintRegisterResponse(BaseModel):
     """声纹注册响应模型"""
 
-    success: bool
-    msg: str
-    id: str
+    code: int
+    message: str
+    speaker_id: str
+    real_speaker_id: Optional[str] = None
 
     class Config:
-        json_schema_extra = {"example": {"success": True, "msg": "已登记: user_001"}}
+        json_schema_extra = {"example": {"code": 0, "message": "已登记: user_001", "speaker_id": "user_001", "real_speaker_id": "user_001"}}
 
 class VoiceprintSpeakerPageResponse(BaseModel):
     """说话人列表响应模型"""
@@ -27,7 +36,7 @@ class VoiceprintSpeakerPageResponse(BaseModel):
     offset: int
     total: int
     data: List[str]
-
+    real_speaker_map: Optional[dict] = None
 
 class VoiceprintIdentifyRequest(BaseModel):
     """声纹识别请求模型"""

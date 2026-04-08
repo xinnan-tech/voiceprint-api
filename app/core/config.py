@@ -129,6 +129,13 @@ class Settings:
             "SIMILARITY_THRESHOLD",
             config.get("voiceprint", {}).get("similarity_threshold", 0.2)
         )
+        sample_similarity_threshold = os.environ.get(
+            "SAMPLE_SIMILARITY_THRESHOLD",
+            config.get("voiceprint", {}).get(
+                "sample_similarity_threshold",
+                0.4,
+            ),
+        )
 
         target_sample_rate = os.environ.get(
             "TARGET_SAMPLE_RATE",
@@ -136,6 +143,7 @@ class Settings:
         )
         config["voiceprint"] = {
             "similarity_threshold": float(similarity_threshold),
+            "sample_similarity_threshold": float(sample_similarity_threshold),
             "target_sample_rate": int(target_sample_rate)
         }
 
@@ -200,6 +208,14 @@ class Settings:
     def similarity_threshold(self) -> float:
         """声纹相似度阈值"""
         return self.voiceprint.get("similarity_threshold", 0.2)
+
+    @property
+    def sample_similarity_threshold(self) -> float:
+        """声纹注册自动关联阈值"""
+        return self.voiceprint.get(
+            "sample_similarity_threshold",
+            self.similarity_threshold,
+        )
 
     @property
     def target_sample_rate(self) -> int:

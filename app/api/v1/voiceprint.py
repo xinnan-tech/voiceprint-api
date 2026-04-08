@@ -20,6 +20,18 @@ logger = get_logger(__name__)
 
 router = APIRouter()
 
+
+def parse_speaker_ids(raw_speaker_ids: Optional[str], *, allow_empty: bool) -> List[str]:
+    """解析逗号分隔的说话人ID字符串。"""
+    if raw_speaker_ids is None:
+        return []
+
+    speaker_ids = [item.strip() for item in raw_speaker_ids.split(",") if item.strip()]
+    deduped_speaker_ids = list(dict.fromkeys(speaker_ids))
+    if not allow_empty and not deduped_speaker_ids:
+        raise HTTPException(status_code=400, detail="候选说话人ID不能为空")
+    return deduped_speaker_ids
+
 @router.get(
     "/",
     summary="获取说话人列表",
@@ -50,16 +62,18 @@ async def list_speakers(
                 total=0,
                 data=[]
             )
-        speaker_list = voiceprint_service.get_voiceprint_list(speaker_id, offset, limit)  # 获取指定说话人ID的声纹列表
+        speaker_list, real_speaker_map = voiceprint_service.get_voiceprint_list(
+            speaker_id, offset, limit
+        )  # 获取指定说话人ID的声纹列表
         return VoiceprintSpeakerPageResponse(
             offset=offset,
             total=sparker_total,
-            data=speaker_list
+            data=speaker_list,
+            real_speaker_map=real_speaker_map
         )
     except Exception as e:
         logger.error(f"获取说话人列表异常: {e}")
         raise HTTPException(status_code=500, detail=f"获取说话人列表失败: {str(e)}")
-
 
 @router.get(
     "/{speaker_id}",
@@ -81,13 +95,15 @@ async def get_voiceprint(
         dict: 声纹特征数据
     """
     try:
-        voiceprint_list = voiceprint_service.get_voiceprint_list([speaker_id], 0, 1)  # 获取指定说话人ID的声纹列表，分页参数固定为0和1
+        voiceprint_list, real_speaker_map = voiceprint_service.get_voiceprint_list([speaker_id], 0, 1)  # 获取指定说话人ID的声纹列表，分页参数固定为0和1
         if not voiceprint_list or len(voiceprint_list) == 0:
             raise HTTPException(status_code=404, detail=f"未找到说话人: {speaker_id}")
+        voiceprint_service.touch_voiceprints([speaker_id])
         return {
             "code": 0,
-            "speaker_id": speaker_id,
             "message": "获取声纹成功",
+            "speaker_id": speaker_id,
+            "real_speaker_id": real_speaker_map.get(speaker_id, None)
         }
     except HTTPException:
         raise
@@ -105,9 +121,20 @@ async def get_voiceprint(
 async def create_voiceprint(
     token: AuthorizationToken,
     speaker_id: str = Form(..., description="说话人ID"),
+    is_temp: bool = Form(True, description="是否保存为临时声纹"),
+    existed_speaker_ids: Optional[str] = Form(
+        None,
+        description="用于自动关联的候选说话人ID，逗号分隔",
+    ),
     file: UploadFile = File(..., description="WAV音频文件"),
 ):
-    return await register_voiceprint(token, speaker_id, file)
+    return await register_voiceprint(
+        token,
+        speaker_id,
+        is_temp,
+        existed_speaker_ids,
+        file,
+    )
 
 @router.post(
     "/register",
@@ -120,6 +147,11 @@ async def create_voiceprint(
 async def register_voiceprint(
     token: AuthorizationToken,
     speaker_id: str = Form(..., description="说话人ID"),
+    is_temp: bool = Form(True, description="是否保存为临时声纹"),
+    existed_speaker_ids: Optional[str] = Form(
+        None,
+        description="用于自动关联的候选说话人ID，逗号分隔",
+    ),
     file: UploadFile = File(..., description="WAV音频文件"),
 ):
     """
@@ -136,15 +168,27 @@ async def register_voiceprint(
     try:
         # 读取音频数据
         audio_bytes = await file.read()
+        parsed_candidate_speaker_ids = parse_speaker_ids(
+            existed_speaker_ids,
+            allow_empty=existed_speaker_ids is None,
+        )
 
         if not audio_processor.validate_audio_file(audio_bytes):
             raise HTTPException(status_code=400, detail="无效的音频文件，请检查格式、采样率和时长")
 
         # 注册声纹
-        success = voiceprint_service.register_voiceprint(speaker_id, audio_bytes)
+        register_result = voiceprint_service.register_voiceprint(
+            speaker_id, audio_bytes, is_temp=is_temp,
+            candidate_speaker_ids=parsed_candidate_speaker_ids,
+        )
 
-        if success:
-            return VoiceprintRegisterResponse(success=True, msg=f"声纹登记成功", id=speaker_id)
+        if register_result.success:
+            message = "声纹登记成功"
+            return VoiceprintRegisterResponse(
+                code=0, message=message,
+                speaker_id=speaker_id,
+                real_speaker_id=register_result.real_speaker_id
+            )
         else:
             raise HTTPException(status_code=500, detail="声纹注册失败")
 
@@ -188,9 +232,7 @@ async def identify_voiceprint(
 
         # 解析候选说话人ID
         parse_start = time.time()
-        candidate_ids = [x.strip() for x in speaker_ids.split(",") if x.strip()]
-        if not candidate_ids:
-            raise HTTPException(status_code=400, detail="候选说话人ID不能为空")
+        candidate_ids = parse_speaker_ids(speaker_ids, allow_empty=False)
         parse_time = time.time() - parse_start
         logger.info(
             f"候选说话人ID解析完成，共{len(candidate_ids)}个，耗时: {parse_time:.3f}秒"

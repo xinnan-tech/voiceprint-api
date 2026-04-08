@@ -203,7 +203,7 @@ class DatabaseService:
 
         with self.with_session() as session:
             # TODO: 每次升级结构时一定要把最新的版本放这里
-            last_version = "289442e9b00c"
+            last_version = "a6d4c1f9e821"
             session.exec(text(f"insert into {self.alembic_table_name} (version_num) values ('{last_version}');"))
             session.commit()
 
