@@ -33,7 +33,7 @@ def parse_speaker_ids(raw_speaker_ids: Optional[str], *, allow_empty: bool) -> L
     return deduped_speaker_ids
 
 @router.get(
-    "/",
+    "/speakers",
     summary="获取说话人列表",
     response_model=VoiceprintSpeakerPageResponse,
     description="获取已注册的说话人列表",
@@ -76,7 +76,7 @@ async def list_speakers(
         raise HTTPException(status_code=500, detail=f"获取说话人列表失败: {str(e)}")
 
 @router.get(
-    "/{speaker_id}",
+    "/speakers/{speaker_id}",
     summary="获取指定声纹",
     description="获取指定说话人的声纹特征",
     dependencies=[Depends(security)],
@@ -112,7 +112,7 @@ async def get_voiceprint(
         raise HTTPException(status_code=500, detail=f"获取声纹失败: {str(e)}")
 
 @router.post(
-    "/",
+    "/speakers",
     summary="声纹注册",
     response_model=VoiceprintRegisterResponse,
     description="注册新的声纹特征",
@@ -279,7 +279,7 @@ async def identify_voiceprint(
         raise HTTPException(status_code=500, detail=f"声纹识别失败: {str(e)}")
 
 @router.delete(
-    "/{speaker_id}",
+    "/speakers/{speaker_id}",
     summary="删除声纹",
     description="删除指定说话人的声纹特征",
     dependencies=[Depends(security)],
