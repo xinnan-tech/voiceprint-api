@@ -8,6 +8,13 @@ from pathlib import Path
 logger = logging.getLogger(__name__)
 
 
+def _to_bool(value: Any) -> bool:
+    """将配置值转换为布尔值。"""
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"true", "1", "yes", "on"}
+
+
 class Settings:
     """应用配置管理类"""
 
@@ -141,10 +148,48 @@ class Settings:
             "TARGET_SAMPLE_RATE",
             config.get("voiceprint", {}).get("target_sample_rate", 16000)
         )
+        temp_voiceprint_cleanup_enabled = os.environ.get(
+            "TEMP_VOICEPRINT_CLEANUP_ENABLED",
+            config.get("voiceprint", {}).get(
+                "temp_voiceprint_cleanup_enabled",
+                True,
+            ),
+        )
+        temp_voiceprint_retention_days = os.environ.get(
+            "TEMP_VOICEPRINT_RETENTION_DAYS",
+            config.get("voiceprint", {}).get(
+                "temp_voiceprint_retention_days",
+                10,
+            ),
+        )
+        temp_voiceprint_cleanup_hour = os.environ.get(
+            "TEMP_VOICEPRINT_CLEANUP_HOUR",
+            config.get("voiceprint", {}).get(
+                "temp_voiceprint_cleanup_hour",
+                3,
+            ),
+        )
+        temp_voiceprint_cleanup_minute = os.environ.get(
+            "TEMP_VOICEPRINT_CLEANUP_MINUTE",
+            config.get("voiceprint", {}).get(
+                "temp_voiceprint_cleanup_minute",
+                0,
+            ),
+        )
         config["voiceprint"] = {
             "similarity_threshold": float(similarity_threshold),
             "sample_similarity_threshold": float(sample_similarity_threshold),
-            "target_sample_rate": int(target_sample_rate)
+            "target_sample_rate": int(target_sample_rate),
+            "temp_voiceprint_cleanup_enabled": _to_bool(
+                temp_voiceprint_cleanup_enabled
+            ),
+            "temp_voiceprint_retention_days": int(
+                temp_voiceprint_retention_days
+            ),
+            "temp_voiceprint_cleanup_hour": int(temp_voiceprint_cleanup_hour),
+            "temp_voiceprint_cleanup_minute": int(
+                temp_voiceprint_cleanup_minute
+            ),
         }
 
         config["server"] = {
@@ -226,6 +271,26 @@ class Settings:
     def tmp_dir(self) -> str:
         """临时文件目录"""
         return self.voiceprint.get("tmp_dir", "tmp")
+
+    @property
+    def temp_voiceprint_cleanup_enabled(self) -> bool:
+        """是否启用临时声纹自动清理。"""
+        return self.voiceprint.get("temp_voiceprint_cleanup_enabled", True)
+
+    @property
+    def temp_voiceprint_retention_days(self) -> int:
+        """临时声纹保留天数。"""
+        return self.voiceprint.get("temp_voiceprint_retention_days", 10)
+
+    @property
+    def temp_voiceprint_cleanup_hour(self) -> int:
+        """临时声纹清理任务执行小时。"""
+        return self.voiceprint.get("temp_voiceprint_cleanup_hour", 3)
+
+    @property
+    def temp_voiceprint_cleanup_minute(self) -> int:
+        """临时声纹清理任务执行分钟。"""
+        return self.voiceprint.get("temp_voiceprint_cleanup_minute", 0)
 
 
 # 全局配置实例

@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Voiceprint Platform</title>
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link href="https://fonts.googleapis.com/css2?family=Audiowide&family=Noto+Sans+SC:wght@400;500;700;900&display=swap" rel="stylesheet">
+	<style>
+		:root {
+			--ink-900: #0a1630;
+			--ink-700: #1e3559;
+			--ice-100: #e9f6ff;
+			--ice-300: #9fd2ea;
+			--cyan-500: #12b7c8;
+			--mint-500: #2bc98f;
+			--sun-400: #ffb45a;
+			--line: rgba(255, 255, 255, 0.2);
+			--panel: rgba(9, 31, 56, 0.74);
+			--panel-soft: rgba(11, 43, 77, 0.56);
+			--shadow: 0 24px 64px rgba(6, 17, 36, 0.45);
+		}
+
+		* {
+			box-sizing: border-box;
+		}
+
+		body {
+			margin: 0;
+			min-height: 100vh;
+			color: var(--ice-100);
+			font-family: "Noto Sans SC", sans-serif;
+			background:
+				radial-gradient(circle at 6% 8%, rgba(18, 183, 200, 0.34), transparent 28%),
+				radial-gradient(circle at 93% 14%, rgba(255, 180, 90, 0.26), transparent 26%),
+				radial-gradient(circle at 30% 90%, rgba(43, 201, 143, 0.22), transparent 34%),
+				linear-gradient(150deg, #071225 0%, #0f2a47 48%, #163f61 100%);
+			overflow-x: hidden;
+		}
+
+		body::before {
+			content: "";
+			position: fixed;
+			inset: 0;
+			background-image:
+				linear-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px),
+				linear-gradient(90deg, rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+			background-size: 26px 26px;
+			mask-image: radial-gradient(circle at center, rgba(0, 0, 0, 0.65), transparent 85%);
+			pointer-events: none;
+		}
+
+		.shell {
+			position: relative;
+			z-index: 1;
+			max-width: 1240px;
+			margin: 0 auto;
+			padding: 28px 20px 42px;
+		}
+
+		header {
+			display: flex;
+			justify-content: space-between;
+			align-items: center;
+			gap: 16px;
+		}
+
+		.logo {
+			display: inline-flex;
+			align-items: center;
+			gap: 10px;
+			padding: 10px 14px;
+			border: 1px solid var(--line);
+			border-radius: 999px;
+			background: rgba(3, 19, 36, 0.45);
+			font-family: "Audiowide", sans-serif;
+			letter-spacing: 0.06em;
+			font-size: 13px;
+		}
+
+		nav {
+			display: flex;
+			gap: 10px;
+		}
+
+		a.nav-link {
+			color: var(--ice-100);
+			text-decoration: none;
+			padding: 10px 14px;
+			border: 1px solid var(--line);
+			border-radius: 12px;
+			background: rgba(8, 32, 58, 0.42);
+			transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+		}
+
+		a.nav-link:hover {
+			transform: translateY(-1px);
+			border-color: rgba(43, 201, 143, 0.8);
+			background: rgba(11, 48, 85, 0.6);
+		}
+
+		.hero {
+			display: grid;
+			grid-template-columns: 1.15fr 0.85fr;
+			gap: 24px;
+			margin-top: 22px;
+		}
+
+		.hero-main,
+		.hero-side {
+			background: var(--panel);
+			border: 1px solid var(--line);
+			border-radius: 24px;
+			box-shadow: var(--shadow);
+			backdrop-filter: blur(14px);
+		}
+
+		.hero-main {
+			padding: 28px;
+			animation: rise 0.72s ease-out both;
+		}
+
+		.hero-side {
+			padding: 20px;
+			display: grid;
+			gap: 16px;
+			animation: rise 0.9s ease-out both;
+		}
+
+		.kicker {
+			display: inline-flex;
+			align-items: center;
+			gap: 8px;
+			padding: 6px 12px;
+			border-radius: 999px;
+			background: rgba(18, 183, 200, 0.16);
+			color: var(--ice-300);
+			font-size: 12px;
+			font-weight: 700;
+			letter-spacing: 0.08em;
+		}
+
+		h1 {
+			margin: 16px 0 8px;
+			font-size: clamp(32px, 5vw, 58px);
+			line-height: 1.1;
+			font-weight: 900;
+		}
+
+		.hero p {
+			margin: 0;
+			max-width: 760px;
+			line-height: 1.78;
+			color: rgba(233, 246, 255, 0.86);
+		}
+
+		.action-row {
+			display: flex;
+			gap: 12px;
+			margin-top: 24px;
+			flex-wrap: wrap;
+		}
+
+		a.btn {
+			display: inline-flex;
+			align-items: center;
+			justify-content: center;
+			padding: 12px 18px;
+			border-radius: 14px;
+			text-decoration: none;
+			font-weight: 700;
+			transition: transform 0.2s ease, filter 0.2s ease;
+		}
+
+		a.btn:hover {
+			transform: translateY(-1px);
+			filter: brightness(1.08);
+		}
+
+		a.btn-primary {
+			background: linear-gradient(135deg, var(--cyan-500), var(--mint-500));
+			color: #022429;
+		}
+
+		a.btn-ghost {
+			background: rgba(255, 255, 255, 0.04);
+			color: var(--ice-100);
+			border: 1px solid var(--line);
+		}
+
+		.kpi {
+			display: grid;
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			gap: 12px;
+			margin-top: 22px;
+		}
+
+		.kpi-card {
+			padding: 12px;
+			border-radius: 14px;
+			background: var(--panel-soft);
+			border: 1px solid rgba(255, 255, 255, 0.13);
+		}
+
+		.kpi-card small {
+			display: block;
+			font-size: 12px;
+			color: rgba(233, 246, 255, 0.74);
+			margin-bottom: 6px;
+		}
+
+		.kpi-card strong {
+			font-size: clamp(20px, 2.2vw, 30px);
+			font-family: "Audiowide", sans-serif;
+		}
+
+		.side-card {
+			padding: 14px;
+			border-radius: 14px;
+			background: rgba(255, 255, 255, 0.05);
+			border: 1px solid rgba(255, 255, 255, 0.14);
+		}
+
+		.side-card h3 {
+			margin: 0 0 8px;
+			font-size: 15px;
+		}
+
+		.side-card p {
+			margin: 0;
+			font-size: 13px;
+			line-height: 1.7;
+			color: rgba(233, 246, 255, 0.82);
+		}
+
+		.features {
+			margin-top: 22px;
+			display: grid;
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+			gap: 14px;
+		}
+
+		.feature {
+			padding: 18px;
+			border-radius: 18px;
+			background: rgba(4, 27, 49, 0.58);
+			border: 1px solid rgba(255, 255, 255, 0.12);
+			animation: rise 1.08s ease-out both;
+		}
+
+		.feature:nth-child(2) {
+			animation-delay: 0.08s;
+		}
+
+		.feature:nth-child(3) {
+			animation-delay: 0.16s;
+		}
+
+		.feature h4 {
+			margin: 0 0 8px;
+			font-size: 16px;
+		}
+
+		.feature p {
+			margin: 0;
+			font-size: 13px;
+			line-height: 1.7;
+			color: rgba(233, 246, 255, 0.85);
+		}
+
+		footer {
+			margin-top: 24px;
+			padding: 14px 4px 0;
+			color: rgba(233, 246, 255, 0.72);
+			font-size: 12px;
+		}
+
+		@keyframes rise {
+			from {
+				opacity: 0;
+				transform: translateY(16px);
+			}
+			to {
+				opacity: 1;
+				transform: translateY(0);
+			}
+		}
+
+		@media (max-width: 1080px) {
+			.hero {
+				grid-template-columns: 1fr;
+			}
+
+			.features {
+				grid-template-columns: 1fr 1fr;
+			}
+		}
+
+		@media (max-width: 680px) {
+			.shell {
+				padding: 18px 14px 28px;
+			}
+
+			header {
+				flex-direction: column;
+				align-items: flex-start;
+			}
+
+			.kpi,
+			.features {
+				grid-template-columns: 1fr;
+			}
+		}
+	</style>
+</head>
+<body>
+<main class="shell">
+	<header>
+		<div class="logo">太乙智启 · 声纹识别服务</div>
+		<nav>
+			<a class="nav-link" href="https://snz1.cn" target="_blank">长沙慧码至一</a>
+		</nav>
+	</header>
+
+	<section class="hero">
+		<div class="hero-main">
+			<span class="kicker">实时声纹识别服务</span>
+			<h1>智能声纹引擎<br>稳定、快速、可追踪</h1>
+			<p>
+				面向业务生产场景的声纹服务入口页，支持声纹注册、候选集合识别、临时声纹清理与可视化管理。
+				首页聚焦快速导航，让你在 10 秒内进入控制台执行排障或查看 API。
+			</p>
+			<div class="kpi">
+				<div class="kpi-card">
+					<small>接口分组</small>
+					<strong>REST v1</strong>
+				</div>
+				<div class="kpi-card">
+					<small>识别模式</small>
+					<strong>Top-K</strong>
+				</div>
+				<div class="kpi-card">
+					<small>生产部署</small>
+					<strong>Ready</strong>
+				</div>
+			</div>
+		</div>
+
+		<aside class="hero-side">
+			<div class="side-card">
+				<h3>健康检查</h3>
+				<p>自动监控系统定时请求 <code>/voiceprint/health</code>，确保推理与数据库链路稳定。</p>
+			</div>
+			<div class="side-card">
+				<h3>自动预热</h3>
+				<p>启动阶段自动初始化与预热，降低首个请求冷启动时延。</p>
+			</div>
+			<div class="side-card">
+				<h3>自动清理</h3>
+				<p>支持临时声纹自动清理，避免低价值样本长期堆积造成数据膨胀。</p>
+			</div>
+		</aside>
+	</section>
+
+	<section class="features">
+		<article class="feature">
+			<h4>统一管理入口</h4>
+			<p>通过管理界面完成说话人列表检索、详情查看、音频播放与删除操作，减少多工具切换成本。</p>
+		</article>
+		<article class="feature">
+			<h4>自动关联策略</h4>
+			<p>注册时可传入候选 speaker 列表，服务自动计算相似度并关联真实说话人。</p>
+		</article>
+		<article class="feature">
+			<h4>开放 API 集成</h4>
+			<p>标准化 REST 接口，便于与业务中台、呼叫中心、风控系统快速对接。</p>
+		</article>
+	</section>
+
+	<footer>
+		长沙慧码至一信息技术有限公司 © 2026
+	</footer>
+</main>
+</body>
+</html>

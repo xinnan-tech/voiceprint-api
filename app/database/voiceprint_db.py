@@ -1,8 +1,9 @@
 import numpy as np
 import time
+from datetime import datetime
 from typing import Dict, List, Optional
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from ..core.logger import get_logger
 from .service import db_service
 from .models import VoicePrint
@@ -132,6 +133,44 @@ class VoiceprintDB:
             total_time = time.time() - start_time
             logger.error(f"获取声纹特征失败，总耗时: {total_time:.3f}秒，错误: {e}")
             return {}, {}
+
+    def list_speaker_records(
+        self,
+        speaker_ids: Optional[List[str]] = None,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> List[VoicePrint]:
+        """获取说话人记录列表。"""
+        try:
+            with db_service.with_session() as session:
+                select_stmt = select(VoicePrint)
+                if speaker_ids:
+                    select_stmt = select_stmt.where(VoicePrint.speaker_id.in_(speaker_ids))
+
+                select_stmt = (
+                    select_stmt.order_by(VoicePrint.speaker_id)
+                    .offset(offset)
+                    .limit(limit)
+                )
+                results = session.exec(select_stmt).all()
+                return [self._unwrap_voiceprint_row(row) for row in results]
+        except Exception as e:
+            logger.error(f"获取说话人记录列表失败: {e}")
+            return []
+
+    def get_speaker_record(self, speaker_id: str) -> Optional[VoicePrint]:
+        """获取单个说话人记录。"""
+        records = self.list_speaker_records([speaker_id], 0, 1)
+        if not records:
+            return None
+        return records[0]
+
+    def get_speaker_voice_data(self, speaker_id: str) -> Optional[bytes]:
+        """获取单个说话人的原始音频数据。"""
+        speaker_record = self.get_speaker_record(speaker_id)
+        if speaker_record is None:
+            return None
+        return speaker_record.voice_data
     
     def delete_voiceprint(self, speaker_id: str) -> bool:
         """
@@ -182,6 +221,25 @@ class VoiceprintDB:
                 return touched_count
         except Exception as e:
             logger.error(f"更新声纹使用时间失败: {e}")
+            return 0
+
+    def delete_expired_temp_voiceprints(self, expire_before: datetime) -> int:
+        """删除超过保留期限未使用的临时声纹。"""
+        try:
+            with db_service.with_session() as session:
+                delete_stmt = (
+                    delete(VoicePrint)
+                    .where(VoicePrint.is_temp.is_(True))
+                    .where(VoicePrint.last_used_at.is_not(None))
+                    .where(VoicePrint.last_used_at < expire_before)
+                )
+                result = session.exec(delete_stmt)
+                session.commit()
+                deleted_count = result.rowcount or 0
+                logger.info(f"已删除 {deleted_count} 条过期临时声纹")
+                return deleted_count
+        except Exception as e:
+            logger.error(f"删除过期临时声纹失败: {e}")
             return 0
 
     def count_voiceprints(self, speaker_ids: Optional[List[str]] = None) -> int:

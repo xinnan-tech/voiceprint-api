@@ -21,3 +21,19 @@ mysql:
 postgresql:
   # PostgreSQL数据库主机地址
   url: "postgresql://postgres:123456@localhost:5432/voiceprint_db"
+
+voiceprint:
+  # 相似度阈值
+  similarity_threshold: 0.4
+  # 注册自动关联阈值
+  sample_similarity_threshold: 0.6
+  # 音频重采样目标采样率
+  target_sample_rate: 16000
+  # 是否启用临时声纹自动清理
+  temp_voiceprint_cleanup_enabled: true
+  # 临时声纹保留天数
+  temp_voiceprint_retention_days: 10
+  # 定时清理执行小时
+  temp_voiceprint_cleanup_hour: 3
+  # 定时清理执行分钟
+  temp_voiceprint_cleanup_minute: 0

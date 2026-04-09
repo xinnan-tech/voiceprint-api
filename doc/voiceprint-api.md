@@ -2,6 +2,14 @@
 
 本文档基于当前实现整理，接口统一挂载在 `/voiceprint` 前缀下。
 
+## 0. 控制台入口
+
+服务内置了一个简单控制台页面，访问路径如下：
+
+- `GET /console`
+
+控制台页面内部调用的是 `/voiceprint/console` 前缀下的接口，用于内网场景下的快速操作与调试。
+
 ## 1. 鉴权说明
 
 除非服务端未配置 `authorization`，否则所有接口都需要通过请求头传入令牌。
@@ -262,7 +270,69 @@ curl -X DELETE 'http://127.0.0.1:8005/voiceprint/user_001' \
 }
 ```
 
-## 8. 错误码与常见失败场景
+## 8. 控制台接口
+
+控制台接口统一挂载在 `/voiceprint/console` 下，不影响现有 `/voiceprint` 主接口。
+
+### 8.1 GET /voiceprint/console/speakers
+
+用于控制台加载说话人列表，支持以下查询参数：
+
+- `speaker_id`：可选，按说话人 ID 过滤，支持逗号分隔。
+- `offset`：分页起始位置。
+- `limit`：分页大小。
+
+返回结构与说话人列表接口一致，`data` 为 `SpeakerRead[]`。
+
+### 8.2 GET /voiceprint/console/speakers/{speaker_id}
+
+用于控制台查看单个说话人详情，返回 `SpeakerRead`：
+
+```json
+{
+  "speaker_id": "user_001",
+  "is_temp": true,
+  "real_speaker_id": "real_user",
+  "voice_data": "data:audio/wav;base64,UklGRi4uLg=="
+}
+```
+
+其中 `voice_data` 为 Data URI，可直接赋值给前端音频标签的 `src` 使用。
+
+### 8.3 GET /voiceprint/console/speakers/{speaker_id}/audio
+
+用于控制台播放数据库里已保存的音频，返回 `audio/wav` 二进制流。
+
+### 8.4 POST /voiceprint/console/speakers
+
+用于控制台注册或覆盖保存声纹，请求类型为 `multipart/form-data`，支持字段：
+
+- `speaker_id`
+- `is_temp`
+- `candidate_speaker_ids`
+- `existed_speaker_ids`
+- `file`
+
+说明：
+
+- 如果 `speaker_id` 已存在，则会覆盖现有声纹及音频数据。
+- `candidate_speaker_ids` 与 `existed_speaker_ids` 两种字段名都兼容。
+
+### 8.5 POST /voiceprint/console/identify
+
+用于控制台上传音频并在候选集合中执行识别，字段包括：
+
+- `speaker_ids`
+- `top_k`
+- `file`
+
+返回结构与主识别接口一致。
+
+### 8.6 DELETE /voiceprint/console/speakers/{speaker_id}
+
+用于控制台删除指定说话人的声纹记录。
+
+## 9. 错误码与常见失败场景
 
 | HTTP 状态码 | 场景 | 说明 |
 | --- | --- | --- |
@@ -272,7 +342,7 @@ curl -X DELETE 'http://127.0.0.1:8005/voiceprint/user_001' \
 | 404 | 记录不存在 | 查询或删除目标说话人不存在 |
 | 500 | 服务内部异常 | 模型推理、数据库访问或其他内部错误 |
 
-## 9. 配置项补充
+## 10. 配置项补充
 
 与本次接口行为直接相关的配置项：
 

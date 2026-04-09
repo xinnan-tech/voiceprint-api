@@ -1,20 +1,55 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from alembic.util import CommandError
 from fastapi import FastAPI, Request
 from fastapi.security import HTTPBearer
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse, RedirectResponse
+from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
 from fastapi.openapi.utils import get_openapi
 from sqlalchemy import text
 
 from .api.v1.api import api_router
+from .core.config import settings
 from .core.version import VERSION
 from .core.logger import get_logger
 from .database.service import db_service
+from .services.voiceprint_service import voiceprint_service
+from .utils.time_utils import current_timezone
 
 logger = get_logger(__name__)
+HTML_DIR = Path(__file__).resolve().parent / "html"
+CONSOLE_INDEX_PATH = HTML_DIR / "dash.html"
+HOME_INDEX_PATH = HTML_DIR / "index.html"
+
+def _run_temp_voiceprint_cleanup_job() -> None:
+    """执行临时声纹清理任务。"""
+    try:
+        voiceprint_service.cleanup_expired_temp_voiceprints()
+    except Exception as exc:
+        logger.error(f"临时声纹清理任务执行失败: {exc}")
+
+
+def create_cleanup_scheduler() -> BackgroundScheduler | None:
+    """创建并配置临时声纹清理调度器。"""
+    if not settings.temp_voiceprint_cleanup_enabled:
+        logger.info("临时声纹自动清理已禁用")
+        return None
+
+    scheduler = BackgroundScheduler(timezone=current_timezone())
+    scheduler.add_job(
+        _run_temp_voiceprint_cleanup_job,
+        trigger="cron",
+        hour=settings.temp_voiceprint_cleanup_hour,
+        minute=settings.temp_voiceprint_cleanup_minute,
+        id="temp_voiceprint_cleanup",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    return scheduler
 
 def initialize_services(*, fix_migration: bool = False, clean_old_data: bool = False) -> None:
 
@@ -64,12 +99,26 @@ def get_lifespan(*, fix_migration=False):
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        scheduler = None
         try:
             initialize_services(fix_migration=fix_migration)
+            scheduler = create_cleanup_scheduler()
+            if scheduler is not None:
+                scheduler.start()
+                _app.state.scheduler = scheduler
+                logger.info(
+                    "临时声纹清理任务已启动，每日执行时间: "
+                    f"{settings.temp_voiceprint_cleanup_hour:02d}:"
+                    f"{settings.temp_voiceprint_cleanup_minute:02d}"
+                )
             yield
         except Exception as exc:
             logger.exception("应用启动失败")
             raise RuntimeError("应用启动失败") from exc
+        finally:
+            if scheduler is not None:
+                scheduler.shutdown(wait=False)
+                logger.info("临时声纹清理调度器已停止")
     return lifespan
 
 def create_app() -> FastAPI:
@@ -139,13 +188,26 @@ def create_app() -> FastAPI:
     # 根路径
     @app.get("/", include_in_schema=False)
     def root():
-        """根路径，自动跳转到API文档"""
-        return RedirectResponse(url="/docs")
+        """根路径，返回首页。"""
+        return FileResponse(HOME_INDEX_PATH)
+
+    @app.get("/index", include_in_schema=False)
+    @app.get("/index.html", include_in_schema=False)
+    def index_page():
+        """主页入口。"""
+        return FileResponse(HOME_INDEX_PATH)
+
+    @app.get("/dash", include_in_schema=False)
+    @app.get("/dash.html", include_in_schema=False)
+    def dash_page():
+        """控制台页面入口。"""
+        return FileResponse(CONSOLE_INDEX_PATH)
 
     # /voiceprint/ 跳转到 /voiceprint/docs
     @app.get("/voiceprint/", include_in_schema=False)
     def voiceprint_root():
-        return RedirectResponse(url="/docs")
+        return RedirectResponse(url="/")
+
     return app
 
 # 创建应用实例

@@ -1,6 +1,8 @@
 from pydantic import BaseModel, Field
 from typing import List, Optional
 
+from app.services.voiceprint_service import SpeakerRead
+
 
 class VoiceprintRegisterRequest(BaseModel):
     """声纹注册请求模型"""
@@ -35,7 +37,7 @@ class VoiceprintSpeakerPageResponse(BaseModel):
 
     offset: int
     total: int
-    data: List[str]
+    data: List[SpeakerRead]
     real_speaker_map: Optional[dict] = None
 
 class VoiceprintIdentifyRequest(BaseModel):

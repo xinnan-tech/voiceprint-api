@@ -1,6 +1,6 @@
 
 name: voiceprint-api
-version: 0.0.5
+version: 0.0.6
 
 # 镜像编译参数
 docker:
@@ -47,12 +47,18 @@ service:
   - DATABASE_MAX_OVERFLOW=10
   # 是否启用SQL回显，默认为false
   - DATABASE_ECHO=false
-  # 相似度阈值，默认为0.2，范围为0到1，值越大表示更严格的匹配要求
-  - SIMILARITY_THRESHOLD=0.2
-  # 相同人识别的相似度阈值，默认为0.4，范围为0到1，值越大表示更严格的匹配要求
-  - SAMPLE_SIMILARITY_THRESHOLD=0.4
+  # 相似度阈值，默认为0.4，范围为0到1，值越大表示更严格的匹配要求
+  - SIMILARITY_THRESHOLD=0.4
+  # 相同人识别的相似度阈值，默认为0.6，范围为0到1，值越大表示更严格的匹配要求
+  - SAMPLE_SIMILARITY_THRESHOLD=0.6
   # 语音样本的采样率，默认为16000，单位为Hz
   - TARGET_SAMPLE_RATE=16000
+  # 是否启用临时声纹自动清理，默认为true
+  - TEMP_VOICEPRINT_CLEANUP_ENABLED=true
+  # 临时声纹保留天数，默认为10天
+  - TEMP_VOICEPRINT_RETENTION_DAYS=10
+  # 临时声纹清理任务执行小时，默认为凌晨3点
+  - TEMP_VOICEPRINT_CLEANUP_HOUR=3
   # 模型缓存目录，默认为/app/.modelscope
   - MODELSCOPE_CACHE=/app/.modelscope
   # 接口访问密钥

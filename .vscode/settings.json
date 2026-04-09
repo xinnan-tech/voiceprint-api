@@ -5,4 +5,18 @@
   "go.useLanguageServer": false,
   "go.vetOnSave": "off",
   "go.coverOnSave": false,
+  "chat.tools.terminal.autoApprove": {
+    "/^source /Users/neeker/miniforge3/etc/profile\\.d/conda\\.sh && conda activate voiceprint && python -m pytest tests/test_voiceprint_service\\.py tests/test_voiceprint_api\\.py$/": {
+      "approve": true,
+      "matchCommandLine": true
+    },
+    "/^source ~/miniforge3/etc/profile\\.d/conda\\.sh && conda activate voiceprint && pytest -q tests/test_voiceprint_api\\.py$/": {
+      "approve": true,
+      "matchCommandLine": true
+    },
+    "/^source ~/miniforge3/etc/profile\\.d/conda\\.sh && conda activate voiceprint && cd /Users/neeker/工作/技术开发平台/人工智能平台/语音识别/voiceprint-api && python tests/test_voiceprint_api\\.py$/": {
+      "approve": true,
+      "matchCommandLine": true
+    }
+  },
 }

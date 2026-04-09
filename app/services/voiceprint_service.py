@@ -1,16 +1,23 @@
+import base64
 import os
+import re
 import numpy as np
+from pydantic import BaseModel
 import torch
 import time
 import threading
+from datetime import timedelta
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from modelscope.pipelines import pipeline
 from modelscope.utils.constant import Tasks
 from ..core.config import settings
 from ..core.logger import get_logger
+from ..database.models import VoicePrint
 from ..database.voiceprint_db import voiceprint_db
 from ..utils.audio_utils import audio_processor
+from ..utils.time_utils import current_timezone_now
 
 logger = get_logger(__name__)
 
@@ -22,6 +29,18 @@ class VoiceprintRegisterResult:
     success: bool
     real_speaker_id: Optional[str] = None
 
+class SpeakerRead(BaseModel):
+    """说话人信息响应模型"""
+
+    speaker_id: str
+    """说话人ID"""
+
+    is_temp: bool
+    """是否临时声纹"""
+
+    real_speaker_id: Optional[str] = None
+    """关联的真实说话人ID（如果是临时声纹且已关联）"""
+
 
 class VoiceprintService:
     """声纹识别服务类"""
@@ -30,6 +49,7 @@ class VoiceprintService:
         self._pipeline = None
         self.similarity_threshold = settings.similarity_threshold
         self.sample_similarity_threshold = settings.sample_similarity_threshold
+        self.temp_voiceprint_retention_days = settings.temp_voiceprint_retention_days
         self._pipeline_lock = threading.Lock()  # 添加线程锁
         if initialize_pipeline:
             self._init_pipeline()
@@ -206,10 +226,73 @@ class VoiceprintService:
             logger.error(f"相似度计算失败: {e}")
             return 0.0
 
+    def _resolve_root_speaker_id(
+        self,
+        speaker_id: str,
+        real_speaker_map: Dict[str, str],
+        resolved_speaker_map: Optional[Dict[str, str]] = None,
+        max_backtrack_count: int = 10,
+    ) -> str:
+        """沿 real_speaker_id 链路向上解析顶层说话人ID。"""
+        current_speaker_id = speaker_id
+        visited_speaker_ids = set()
+        traversed_speaker_ids: List[str] = []
+        resolved_speaker_map = resolved_speaker_map or {}
+
+        while True:
+            if len(traversed_speaker_ids) >= max_backtrack_count:
+                logger.warning(
+                    "real_speaker_id 回溯次数超过上限，"
+                    f"speaker_id: {speaker_id}, max_backtrack_count: {max_backtrack_count}"
+                )
+                root_speaker_id = current_speaker_id
+                break
+
+            cached_root_speaker_id = resolved_speaker_map.get(current_speaker_id)
+            if cached_root_speaker_id:
+                root_speaker_id = cached_root_speaker_id
+                break
+
+            if current_speaker_id in visited_speaker_ids:
+                logger.warning(
+                    f"检测到 real_speaker_id 循环引用，speaker_id: {speaker_id}"
+                )
+                root_speaker_id = current_speaker_id
+                break
+
+            visited_speaker_ids.add(current_speaker_id)
+            traversed_speaker_ids.append(current_speaker_id)
+
+            parent_speaker_id = real_speaker_map.get(current_speaker_id)
+            if not parent_speaker_id:
+                _, fetched_real_speaker_map = voiceprint_db.get_voiceprints(
+                    [current_speaker_id],
+                    0,
+                    1,
+                )
+                parent_speaker_id = fetched_real_speaker_map.get(current_speaker_id)
+                if parent_speaker_id:
+                    real_speaker_map[current_speaker_id] = parent_speaker_id
+                else:
+                    root_speaker_id = current_speaker_id
+                    break
+
+            if parent_speaker_id == current_speaker_id:
+                root_speaker_id = current_speaker_id
+                break
+
+            current_speaker_id = parent_speaker_id
+
+        for traversed_speaker_id in traversed_speaker_ids:
+            resolved_speaker_map[traversed_speaker_id] = root_speaker_id
+
+        return root_speaker_id
+
     def _find_real_speaker_id(
         self,
         emb: np.ndarray,
         candidate_speaker_ids: Optional[List[str]],
+        exclude_speaker_id: Optional[str],
     ) -> Optional[str]:
         """从候选正式声纹中匹配真实说话人。"""
         if not candidate_speaker_ids:
@@ -228,13 +311,18 @@ class VoiceprintService:
         matched_score = self.sample_similarity_threshold
         matched_speakers = []
         for candidate_speaker_id, candidate_emb in voiceprints.items():
+            if candidate_speaker_id == exclude_speaker_id:
+                continue
             similarity = self.calculate_similarity(emb, candidate_emb)
             if similarity >= matched_score:
                 matched_speakers.append((candidate_speaker_id, similarity))
 
         sorted_speakers = sorted(matched_speakers, key=lambda x: x[1], reverse=True)
         if sorted_speakers:
-            matched_speaker_id = sorted_speakers[0][0]
+            matched_speaker_id = self._resolve_root_speaker_id(
+                sorted_speakers[0][0],
+                real_speaker_map,
+            )
         else:
             matched_speaker_id = None
         return matched_speaker_id
@@ -271,16 +359,19 @@ class VoiceprintService:
 
             # 提取声纹特征
             emb = self.extract_voiceprint(audio_path)
+            normalized_audio_bytes = Path(audio_path).read_bytes()
 
             # 获取真实说话人ID（如果候选列表提供了）
-            real_speaker_id = self._find_real_speaker_id(emb, candidate_speaker_ids)
+            real_speaker_id = self._find_real_speaker_id(
+                emb, candidate_speaker_ids, speaker_id
+            )
 
             # 保存到数据库
             success = voiceprint_db.save_voiceprint(
                 speaker_id, emb,
                 is_temp=is_temp,
                 real_speaker_id=real_speaker_id,
-                audio_bytes=audio_bytes,
+                audio_bytes=normalized_audio_bytes,
             )
 
             if success:
@@ -373,10 +464,21 @@ class VoiceprintService:
             similarity_start = time.time()
             logger.debug("开始计算相似度...")
             similarities = {}
+            resolved_speaker_map = {}
             for name, emb in voiceprints.items():
                 similarity = self.calculate_similarity(test_emb, emb)
                 if similarity is not None and similarity >= self.similarity_threshold:
-                    similarities[real_speaker_map.get(name, name)] = similarity
+                    resolved_speaker_id = self._resolve_root_speaker_id(
+                        real_speaker_map.get(name, name),
+                        real_speaker_map,
+                        resolved_speaker_map,
+                    )
+                    previous_similarity = similarities.get(resolved_speaker_id)
+                    if (
+                        previous_similarity is None
+                        or similarity > previous_similarity
+                    ):
+                        similarities[resolved_speaker_id] = similarity
 
             # 记录相似度计算耗时和结果数量
             similarity_time = time.time() - similarity_start
@@ -464,7 +566,7 @@ class VoiceprintService:
     def get_voiceprint_list(
         self, speaker_ids: Optional[List[str]] = None,
         offset: int = 0, limit: int = 100
-    ) -> tuple[List[str], Dict[str, str]]:
+    ) -> List[SpeakerRead]:
         """
         获取声纹列表
 
@@ -472,24 +574,139 @@ class VoiceprintService:
             speaker_ids: 说话人ID列表（可选）
 
         Returns:
-            List[str]: 说话人ID列表
+            List[SpeakerRead]: 说话人信息列表
         """
         start_time = time.time()
         logger.info("开始获取声纹列表...")
 
         try:
-            voiceprints, real_speaker_map = voiceprint_db.get_voiceprints(speaker_ids, offset, limit)
+            speaker_records = voiceprint_db.list_speaker_records(
+                speaker_ids,
+                offset,
+                limit,
+            )
             total_time = time.time() - start_time
-            logger.info(f"声纹列表获取完成，共{len(voiceprints)}个，耗时: {total_time:.3f}秒")
-            return list(voiceprints.keys()), real_speaker_map
+            logger.info(
+                f"声纹列表获取完成，共{len(speaker_records)}个，耗时: {total_time:.3f}秒"
+            )
+            return [
+                self._build_speaker_read(speaker_record)
+                for speaker_record in speaker_records
+            ]
         except Exception as e:
             total_time = time.time() - start_time
             logger.error(f"获取声纹列表失败，总耗时: {total_time:.3f}秒，错误: {e}")
             raise
 
+    def get_voiceprint(self, speaker_id: str) -> Optional[SpeakerRead]:
+        """获取单个说话人信息。"""
+        start_time = time.time()
+        logger.info(f"开始获取单个说话人信息: {speaker_id}")
+
+        try:
+            speaker_record = voiceprint_db.get_speaker_record(speaker_id)
+            total_time = time.time() - start_time
+            if speaker_record is None:
+                logger.info(
+                    f"未找到说话人信息: {speaker_id}，耗时: {total_time:.3f}秒"
+                )
+                return None
+
+            logger.info(f"单个说话人信息获取完成，耗时: {total_time:.3f}秒")
+            return self._build_speaker_read(speaker_record)
+        except Exception as e:
+            total_time = time.time() - start_time
+            logger.error(
+                f"获取单个说话人信息失败，总耗时: {total_time:.3f}秒，错误: {e}"
+            )
+            raise
+
+    def get_voice_data(self, speaker_id: str) -> Optional[bytes]:
+        """获取单个说话人的原始音频数据。"""
+        start_time = time.time()
+        logger.info(f"开始获取说话人音频数据: {speaker_id}")
+
+        try:
+            voice_data = voiceprint_db.get_speaker_voice_data(speaker_id)
+            total_time = time.time() - start_time
+            if voice_data is None:
+                logger.info(f"未找到说话人音频数据: {speaker_id}，耗时: {total_time:.3f}秒")
+                return None
+
+            logger.info(
+                f"说话人音频数据获取完成，speaker_id: {speaker_id}，耗时: {total_time:.3f}秒"
+            )
+            return voice_data
+        except Exception as e:
+            total_time = time.time() - start_time
+            logger.error(
+                f"获取说话人音频数据失败，总耗时: {total_time:.3f}秒，错误: {e}"
+            )
+            raise
+
+    def _looks_like_base64_text(self, voice_data_text: str) -> bool:
+        """判断文本是否为 base64 编码片段。"""
+        compact_text = "".join(voice_data_text.split())
+        if not compact_text or len(compact_text) % 4 != 0:
+            return False
+        return bool(re.fullmatch(r"[A-Za-z0-9+/]*={0,2}", compact_text))
+
+    def _build_voice_data_uri(self, voice_data: Optional[bytes | str]) -> Optional[str]:
+        """将音频数据转换为 Data URI，兼容 bytes 与历史字符串数据。"""
+        if not voice_data:
+            return None
+
+        if isinstance(voice_data, str):
+            normalized_text = voice_data.strip()
+            if normalized_text.startswith("data:audio/"):
+                return normalized_text
+            if self._looks_like_base64_text(normalized_text):
+                return f"data:audio/wav;base64,{''.join(normalized_text.split())}"
+            encoded_text = base64.b64encode(normalized_text.encode("utf-8")).decode("ascii")
+            return f"data:audio/wav;base64,{encoded_text}"
+
+        voice_data_bytes = voice_data.tobytes() if isinstance(voice_data, memoryview) else bytes(voice_data)
+
+        try:
+            decoded_text = voice_data_bytes.decode("utf-8").strip()
+        except UnicodeDecodeError:
+            decoded_text = ""
+
+        if decoded_text.startswith("data:audio/"):
+            return decoded_text
+        if decoded_text and self._looks_like_base64_text(decoded_text):
+            return f"data:audio/wav;base64,{''.join(decoded_text.split())}"
+
+        encoded_voice_data = base64.b64encode(voice_data_bytes).decode("ascii")
+        return f"data:audio/wav;base64,{encoded_voice_data}"
+
+    def _build_speaker_read(self, speaker_record: VoicePrint) -> SpeakerRead:
+        """将数据库记录转换为接口响应模型。"""
+        return SpeakerRead(
+            speaker_id=speaker_record.speaker_id,
+            is_temp=bool(speaker_record.is_temp),
+            real_speaker_id=speaker_record.real_speaker_id,
+        )
+
     def touch_voiceprints(self, speaker_ids: List[str]) -> int:
         """刷新指定说话人的最后使用时间。"""
         return voiceprint_db.touch_voiceprints(speaker_ids)
+
+    def cleanup_expired_temp_voiceprints(self) -> int:
+        """清理超过保留天数未使用的临时声纹。"""
+        start_time = time.time()
+        retention_days = self.temp_voiceprint_retention_days
+        expire_before = current_timezone_now() - timedelta(days=retention_days)
+        logger.info(
+            f"开始清理过期临时声纹，保留天数: {retention_days}，截止时间: {expire_before.isoformat()}"
+        )
+
+        deleted_count = voiceprint_db.delete_expired_temp_voiceprints(expire_before)
+        total_time = time.time() - start_time
+        logger.info(
+            f"过期临时声纹清理完成，删除数量: {deleted_count}，耗时: {total_time:.3f}秒"
+        )
+        return deleted_count
 
 # 全局声纹服务实例
 voiceprint_service = VoiceprintService(

@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from . import voiceprint, health
+from . import health, voiceprint
 
 # 创建API路由器
 api_router = APIRouter()
