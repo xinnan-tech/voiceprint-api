@@ -2,3 +2,5 @@ __pycache__
 logs
 /data
 *.log
+/tmp
+.pytest_cache

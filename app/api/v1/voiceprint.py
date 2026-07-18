@@ -1,5 +1,6 @@
 from fastapi import APIRouter, File, UploadFile, Form, HTTPException, Depends
 from fastapi.security import HTTPBearer
+from fastapi.concurrency import run_in_threadpool
 from typing import List
 import time
 from ...models.voiceprint import VoiceprintRegisterResponse, VoiceprintIdentifyResponse
@@ -15,6 +16,11 @@ logger = get_logger(__name__)
 router = APIRouter()
 
 
+def get_voiceprint_service():
+    """声纹服务依赖提供者（便于测试时通过 dependency_overrides 注入替身）"""
+    return voiceprint_service
+
+
 @router.post(
     "/register",
     summary="声纹注册",
@@ -26,6 +32,7 @@ async def register_voiceprint(
     token: AuthorizationToken,
     speaker_id: str = Form(..., description="说话人ID"),
     file: UploadFile = File(..., description="WAV音频文件"),
+    svc=Depends(get_voiceprint_service),
 ):
     """
     注册声纹接口
@@ -46,8 +53,10 @@ async def register_voiceprint(
         # 读取音频数据
         audio_bytes = await file.read()
 
-        # 注册声纹
-        success = voiceprint_service.register_voiceprint(speaker_id, audio_bytes)
+        # 注册声纹（阻塞型推理放入线程池，避免阻塞事件循环）
+        success = await run_in_threadpool(
+            svc.register_voiceprint, speaker_id, audio_bytes
+        )
 
         if success:
             return VoiceprintRegisterResponse(success=True, msg=f"已登记: {speaker_id}")
@@ -72,6 +81,7 @@ async def identify_voiceprint(
     token: AuthorizationToken,
     speaker_ids: str = Form(..., description="候选说话人ID，逗号分隔"),
     file: UploadFile = File(..., description="WAV音频文件"),
+    svc=Depends(get_voiceprint_service),
 ):
     """
     声纹识别接口
@@ -116,8 +126,8 @@ async def identify_voiceprint(
         # 识别声纹
         identify_start = time.time()
         logger.info("开始调用声纹识别服务...")
-        match_name, match_score = voiceprint_service.identify_voiceprint(
-            candidate_ids, audio_bytes
+        match_name, match_score = await run_in_threadpool(
+            svc.identify_voiceprint, candidate_ids, audio_bytes
         )
         identify_time = time.time() - identify_start
         logger.info(f"声纹识别服务调用完成，耗时: {identify_time:.3f}秒")
@@ -148,6 +158,7 @@ async def identify_voiceprint(
 async def delete_voiceprint(
     token: AuthorizationToken,
     speaker_id: str,
+    svc=Depends(get_voiceprint_service),
 ):
     """
     删除声纹接口
@@ -160,7 +171,7 @@ async def delete_voiceprint(
         dict: 删除结果
     """
     try:
-        success = voiceprint_service.delete_voiceprint(speaker_id)
+        success = await run_in_threadpool(svc.delete_voiceprint, speaker_id)
 
         if success:
             return {"success": True, "msg": f"已删除: {speaker_id}"}

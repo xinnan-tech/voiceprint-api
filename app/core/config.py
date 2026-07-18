@@ -78,19 +78,41 @@ class Settings:
         return self.server.get("host", "0.0.0.0")
 
     @property
+    def cors_origins(self) -> list:
+        """允许的CORS来源列表，默认允许所有来源"""
+        origins = self.server.get("cors_origins", ["*"])
+        if isinstance(origins, str):
+            origins = [o.strip() for o in origins.split(",") if o.strip()]
+        return origins
+
+    @property
+    def cors_allow_credentials(self) -> bool:
+        """是否允许携带凭证的CORS请求，默认关闭（与通配来源不兼容）"""
+        return bool(self.server.get("cors_allow_credentials", False))
+
+    @property
     def port(self) -> int:
         """服务器监听端口"""
         return self.server.get("port", 8005)
 
     @property
     def similarity_threshold(self) -> float:
-        """声纹相似度阈值"""
-        return self.voiceprint.get("similarity_threshold", 0.2)
+        """声纹相似度阈值
+
+        默认 0.5 为较保守的取值（降低误识别/误接受风险）。生产环境应结合真实
+        数据标定（例如按等错误率 EER 调整）。
+        """
+        return self.voiceprint.get("similarity_threshold", 0.5)
 
     @property
     def target_sample_rate(self) -> int:
         """目标音频采样率"""
         return self.voiceprint.get("target_sample_rate", 16000)
+
+    @property
+    def max_audio_bytes(self) -> int:
+        """允许的最大音频字节数，默认10MB，防止超大文件导致内存/DoS风险"""
+        return int(self.voiceprint.get("max_audio_bytes", 10 * 1024 * 1024))
 
     @property
     def tmp_dir(self) -> str:

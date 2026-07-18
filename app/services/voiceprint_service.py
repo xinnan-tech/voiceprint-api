@@ -2,7 +2,7 @@ import numpy as np
 import torch
 import time
 import threading
-from typing import Dict, List, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 from modelscope.pipelines import pipeline
 from modelscope.utils.constant import Tasks
 from ..core.config import settings
@@ -12,19 +12,57 @@ from ..utils.audio_utils import audio_processor
 
 logger = get_logger(__name__)
 
+# 最小音频字节数（过小基本不可能是有效语音）
+MIN_AUDIO_BYTES = 1000
+
 
 class VoiceprintService:
-    """声纹识别服务类"""
+    """声纹识别服务类
 
-    def __init__(self):
+    模型采用惰性加载：构造时不加载模型，首次访问 ``pipeline`` 属性时才加载。
+    这样可以在没有模型/网络的环境下安全导入本模块（便于测试）。模型预热改为
+    显式的 ``warmup()`` 方法，由应用启动时调用。
+
+    Args:
+        pipeline_factory: 可选的推理管线工厂（返回加载好的管线）。用于测试注入，
+            默认使用内部的 ModelScope 加载逻辑。
+    """
+
+    def __init__(
+        self, pipeline_factory: Optional[Callable[[], object]] = None
+    ):
         self._pipeline = None
         self.similarity_threshold = settings.similarity_threshold
-        self._pipeline_lock = threading.Lock()  # 添加线程锁
-        self._init_pipeline()
-        self._warmup_model()  # 添加模型预热
+        self.max_audio_bytes = settings.max_audio_bytes
+        self._pipeline_lock = threading.Lock()  # 保护模型加载与推理
+        self._pipeline_factory = pipeline_factory or self._default_pipeline_factory
 
-    def _init_pipeline(self) -> None:
-        """初始化声纹识别模型"""
+    def _audio_bytes_valid(self, audio_bytes: bytes) -> bool:
+        """在推理前校验音频大小与内容（时长/采样率）"""
+        if len(audio_bytes) < MIN_AUDIO_BYTES:
+            logger.warning(f"音频文件过小: {len(audio_bytes)}字节")
+            return False
+        if len(audio_bytes) > self.max_audio_bytes:
+            logger.warning(
+                f"音频文件过大: {len(audio_bytes)}字节 > 上限{self.max_audio_bytes}字节"
+            )
+            return False
+        if not audio_processor.validate_audio_file(audio_bytes):
+            logger.warning("音频内容校验未通过")
+            return False
+        return True
+
+    @property
+    def pipeline(self):
+        """惰性加载并缓存推理管线（线程安全，双重检查锁）"""
+        if self._pipeline is None:
+            with self._pipeline_lock:
+                if self._pipeline is None:
+                    self._pipeline = self._pipeline_factory()
+        return self._pipeline
+
+    def _default_pipeline_factory(self):
+        """初始化声纹识别模型（默认工厂）"""
         start_time = time.time()
         logger.start("初始化声纹识别模型")
 
@@ -38,7 +76,7 @@ class VoiceprintService:
                 logger.info("使用CPU设备")
 
             logger.info("开始加载模型: iic/speech_campplus_sv_zh-cn_3dspeaker_16k")
-            self._pipeline = pipeline(
+            pipe = pipeline(
                 task=Tasks.speaker_verification,
                 model="iic/speech_campplus_sv_zh-cn_3dspeaker_16k",
                 device=device,
@@ -46,12 +84,13 @@ class VoiceprintService:
 
             init_time = time.time() - start_time
             logger.complete("初始化声纹识别模型", init_time)
+            return pipe
         except Exception as e:
             init_time = time.time() - start_time
             logger.fail(f"声纹模型加载失败，耗时: {init_time:.3f}秒，错误: {e}")
             raise
 
-    def _warmup_model(self) -> None:
+    def warmup(self) -> None:
         """模型预热，避免第一次推理的延迟"""
         start_time = time.time()
         logger.start("开始模型预热")
@@ -73,6 +112,9 @@ class VoiceprintService:
             test_audio = (
                 np.random.randn(samples).astype(np.float32) * 0.1
             )  # 小幅度随机音频
+
+            # 触发模型惰性加载（在获取推理锁之前，避免属性内再次加锁导致死锁）
+            pipe = self.pipeline
 
             # 创建不同采样率的音频文件进行预热
             test_rates = [8000, 22050, 44100, 16000]  # 测试不同采样率
@@ -97,7 +139,7 @@ class VoiceprintService:
 
                     # 预热模型推理
                     with self._pipeline_lock:
-                        result = self._pipeline([processed_path], output_emb=True)
+                        result = pipe([processed_path], output_emb=True)
                         emb = self._to_numpy(result["embs"][0]).astype(np.float32)
                         logger.debug(
                             f"模型预热完成 ({test_rate}Hz -> 16kHz)，特征维度: {emb.shape}"
@@ -147,16 +189,15 @@ class VoiceprintService:
         logger.start(f"提取声纹特征，音频文件: {audio_path}")
 
         try:
+            # 先触发惰性加载（属性内部自带锁），再进入推理锁，避免重入死锁
+            pipe = self.pipeline
+
             # 使用线程锁确保模型推理的线程安全
             with self._pipeline_lock:
                 pipeline_start = time.time()
                 logger.debug("开始模型推理...")
 
-                # 检查pipeline是否可用
-                if self._pipeline is None:
-                    raise RuntimeError("声纹模型未初始化")
-
-                result = self._pipeline([audio_path], output_emb=True)
+                result = pipe([audio_path], output_emb=True)
                 pipeline_time = time.time() - pipeline_start
                 logger.debug(f"模型推理完成，耗时: {pipeline_time:.3f}秒")
 
@@ -207,9 +248,9 @@ class VoiceprintService:
         """
         audio_path = None
         try:
-            # 简化音频验证，只做基本检查
-            if len(audio_bytes) < 1000:  # 文件太小
-                logger.warning(f"音频文件过小: {speaker_id}")
+            # 推理前校验音频（大小/时长/采样率），不合法直接拒绝
+            if not self._audio_bytes_valid(audio_bytes):
+                logger.warning(f"音频校验未通过，拒绝注册: {speaker_id}")
                 return False
 
             # 处理音频文件
@@ -254,9 +295,9 @@ class VoiceprintService:
 
         audio_path = None
         try:
-            # 简化音频验证
-            if len(audio_bytes) < 1000:
-                logger.warning("音频文件过小")
+            # 推理前校验音频（大小/时长/采样率），不合法直接拒绝
+            if not self._audio_bytes_valid(audio_bytes):
+                logger.warning("音频校验未通过，拒绝识别")
                 return "", 0.0
 
             # 处理音频文件

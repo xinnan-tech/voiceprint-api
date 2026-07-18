@@ -9,11 +9,24 @@ server:
 mysql:
   # MySQL数据库主机地址
   host: "127.0.0.1"
-  # 端口  
+  # 端口
   port: 3306
-  # 用户名          
+  # 用户名
   user: "root"
-  # 用户密码         
+  # 用户密码
   password: "123456"
   # 数据库名
   database: "voiceprint_db"
+
+voiceprint:
+  # 声纹相似度阈值（0-1）。默认0.5，越高越严格。请结合真实数据标定（如按EER调整）
+  similarity_threshold: 0.5
+  # 目标采样率
+  target_sample_rate: 16000
+  # 允许的最大音频字节数（默认10MB）
+  max_audio_bytes: 10485760
+
+# CORS 跨域配置（可选）
+# server 段可添加：
+#   cors_origins: ["https://your-domain.com"]   # 允许的来源列表，默认 ["*"]
+#   cors_allow_credentials: false               # 是否允许携带凭证；与通配来源不兼容

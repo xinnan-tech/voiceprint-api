@@ -16,7 +16,7 @@ services:
     environment:
       - TZ=Asia/Shanghai
     volumes:
-      # 配置文件目录
+      # 配置文件目录（同时持久化模型缓存 data/modelscope_cache，避免每次重建重新下载模型）
       - ./data:/app/data
 networks:
   default:

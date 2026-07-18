@@ -166,6 +166,37 @@ class AudioProcessor:
         except Exception as e:
             logger.debug(f"清理临时文件失败 {file_path}: {e}")
 
+    def cleanup_stale_temp_files(self, max_age_seconds: float = 3600) -> int:
+        """
+        清理临时目录中过期的残留文件（进程被强杀时可能遗留）。
+
+        Args:
+            max_age_seconds: 文件保留的最大时长（秒），超过则删除
+
+        Returns:
+            int: 实际删除的文件数量
+        """
+        removed = 0
+        try:
+            if not os.path.isdir(self.tmp_dir):
+                return 0
+            now = time.time()
+            for name in os.listdir(self.tmp_dir):
+                path = os.path.join(self.tmp_dir, name)
+                try:
+                    if not os.path.isfile(path):
+                        continue
+                    if now - os.path.getmtime(path) > max_age_seconds:
+                        os.remove(path)
+                        removed += 1
+                except Exception as e:
+                    logger.debug(f"清理残留临时文件失败 {path}: {e}")
+            if removed:
+                logger.info(f"已清理 {removed} 个过期临时文件")
+        except Exception as e:
+            logger.debug(f"扫描临时目录失败 {self.tmp_dir}: {e}")
+        return removed
+
 
 # 全局音频处理器实例
 audio_processor = AudioProcessor()
