@@ -1,5 +1,7 @@
 # 3D-Speaker 声纹识别API
 
+[简体中文](README.md) | [English](README_EN.md) | [Tiếng Việt](README_VI.md)
+
 基于3D-Speaker模型的声纹识别服务，提供声纹注册、识别、删除等功能。
 
 目前用于xiaozhi说话人识别，[xiaozhi-esp32-server](https://github.com/xinnan-tech/xiaozhi-esp32-server)
