@@ -2,7 +2,7 @@
 from datetime import datetime
 from uuid import uuid4, UUID
 
-from sqlalchemy import VARCHAR
+from sqlalchemy import VARCHAR, Boolean
 from sqlmodel import Column, DateTime, Field, SQLModel
 from sqlalchemy.dialects.postgresql import BYTEA
 
@@ -35,7 +35,7 @@ class VoicePrint(SQLModel, table=True):
     """声纹特征向量，供识别使用"""
 
     is_temp: bool = Field(
-        sa_column=Column("is_temp", nullable=True, default=True, index=True)
+        sa_column=Column("is_temp", Boolean, nullable=True, default=True, index=True)
     )
     """是否为临时声纹，临时的则自动删除"""
 
