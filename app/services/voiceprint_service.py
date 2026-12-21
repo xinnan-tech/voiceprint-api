@@ -1,4 +1,5 @@
 import base64
+import io
 import os
 import re
 import numpy as np
@@ -47,13 +48,67 @@ class VoiceprintService:
 
     def __init__(self, initialize_pipeline: bool = True):
         self._pipeline = None
+        self._inference_pool = None
+        self._inference_backend = settings.inference_backend
         self.similarity_threshold = settings.similarity_threshold
         self.sample_similarity_threshold = settings.sample_similarity_threshold
         self.temp_voiceprint_retention_days = settings.temp_voiceprint_retention_days
         self._pipeline_lock = threading.Lock()  # 添加线程锁
         if initialize_pipeline:
+            if self._inference_backend == "onnx_pool":
+                self._init_inference_pool()
+            else:
+                self._configure_torch_threads()
+                self._init_pipeline()
+                self._warmup_model()  # 添加模型预热
+
+    def _init_inference_pool(self) -> None:
+        """初始化 ONNX spawn 推理进程池并完成预热。
+
+        ONNX 模型缺失或进程池启动失败时回退到 ModelScope 原管线，
+        保证服务可用性优先。
+        """
+        from .inference_pool import VoiceprintInferencePool
+
+        start_time = time.time()
+        logger.start("初始化 ONNX 声纹推理进程池")
+        onnx_path = Path(settings.onnx_model_path)
+        try:
+            self._inference_pool = VoiceprintInferencePool(
+                onnx_path=onnx_path,
+                pool_size=settings.inference_pool_size,
+                num_threads=settings.onnx_num_threads,
+                feature_num_threads=1,
+            )
+            self._inference_pool.warmup()
+            init_time = time.time() - start_time
+            logger.complete("ONNX 声纹推理进程池初始化", init_time)
+        except (OSError, ValueError, RuntimeError, FileNotFoundError) as exc:
+            logger.warning(f"ONNX 推理进程池初始化失败，回退 ModelScope 管线: {exc}")
+            if self._inference_pool is not None:
+                self._inference_pool.shutdown(wait=False)
+                self._inference_pool = None
+            self._inference_backend = "modelscope"
+            self._configure_torch_threads()
             self._init_pipeline()
-            self._warmup_model()  # 添加模型预热
+            self._warmup_model()
+
+    def shutdown(self) -> None:
+        """释放推理进程池资源（应用退出时调用）。"""
+        if self._inference_pool is not None:
+            self._inference_pool.shutdown(wait=True)
+            self._inference_pool = None
+
+    def _configure_torch_threads(self) -> None:
+        """按配置设置 PyTorch CPU 线程数，避免默认满核抢占导致推理变慢。"""
+        num_threads = settings.torch_num_threads
+        torch.set_num_threads(num_threads)
+        try:
+            torch.set_num_interop_threads(1)
+        except RuntimeError:
+            # interop 线程池只能设置一次，重复初始化时忽略
+            logger.debug("torch interop 线程数已设置，跳过重复配置")
+        logger.info(f"PyTorch 推理线程数: {num_threads}")
 
     def _init_pipeline(self) -> None:
         """初始化声纹识别模型"""
@@ -165,6 +220,41 @@ class VoiceprintService:
         """
         return x.cpu().numpy() if torch.is_tensor(x) else np.asarray(x)
 
+    def _extract_voiceprint_via_pool(self, audio_path: str) -> np.ndarray:
+        """通过 ONNX 进程池提取声纹特征，主进程只做解码与派发。"""
+        import soundfile as sf
+
+        waveform, sample_rate = sf.read(audio_path, dtype="float32")
+        if waveform.ndim == 2:
+            waveform = waveform[:, 0]
+        return self._inference_pool.extract_waveform(
+            np.ascontiguousarray(waveform, dtype=np.float32), sample_rate
+        )
+
+    def _extract_voiceprint_from_audio(
+        self,
+        audio_bytes: bytes,
+        decoded_audio: Optional[Tuple[np.ndarray, int]],
+    ) -> Optional[np.ndarray]:
+        """内存归一化后直传进程池提取声纹，全程免落盘。
+
+        进程池不可用（ModelScope 回退模式）时返回 None，
+        由调用方走原有临时文件链路。
+
+        Args:
+            audio_bytes: 音频字节数据
+            decoded_audio: 接口层已解码校验的(波形数据, 采样率)
+
+        Returns:
+            Optional[np.ndarray]: 声纹特征向量；进程池不可用时返回 None
+        """
+        if self._inference_pool is None:
+            return None
+        waveform, sample_rate = audio_processor.normalize_to_16k_mono(
+            audio_bytes, decoded_audio=decoded_audio
+        )
+        return self._inference_pool.extract_waveform(waveform, sample_rate)
+
     def extract_voiceprint(self, audio_path: str) -> np.ndarray:
         """
         从音频文件中提取声纹特征
@@ -177,6 +267,19 @@ class VoiceprintService:
         """
         start_time = time.time()
         logger.start(f"提取声纹特征，音频文件: {audio_path}")
+
+        if self._inference_pool is not None:
+            try:
+                emb = self._extract_voiceprint_via_pool(audio_path)
+                total_time = time.time() - start_time
+                logger.complete(f"提取声纹特征，维度: {emb.shape}", total_time)
+                return emb
+            except (OSError, ValueError, RuntimeError) as exc:
+                total_time = time.time() - start_time
+                logger.fail(
+                    f"声纹特征提取失败，总耗时: {total_time:.3f}秒，错误: {exc}"
+                )
+                raise
 
         try:
             # 使用线程锁确保模型推理的线程安全
@@ -225,6 +328,55 @@ class VoiceprintService:
         except Exception as e:
             logger.error(f"相似度计算失败: {e}")
             return 0.0
+
+    def calculate_similarities(
+        self, emb: np.ndarray, candidate_embs: Dict[str, np.ndarray]
+    ) -> Dict[str, float]:
+        """
+        批量计算查询声纹与候选声纹的余弦相似度（矩阵化，一次算完）。
+
+        Args:
+            emb: 查询声纹特征向量
+            candidate_embs: 候选说话人ID到特征向量的映射
+
+        Returns:
+            Dict[str, float]: 说话人ID到相似度分数的映射
+        """
+        if not candidate_embs:
+            return {}
+
+        speaker_names = list(candidate_embs.keys())
+        query_vector = np.asarray(emb, dtype=np.float32)
+        query_norm = float(np.linalg.norm(query_vector))
+        if query_norm == 0.0:
+            return {speaker_name: 0.0 for speaker_name in speaker_names}
+
+        try:
+            candidate_matrix = np.stack(
+                [
+                    np.asarray(candidate_embs[speaker_name], dtype=np.float32)
+                    for speaker_name in speaker_names
+                ]
+            )
+        except ValueError as stack_error:
+            # 候选向量维度不一致时回退为逐个计算
+            logger.warning(f"候选声纹维度不一致，回退逐个计算: {stack_error}")
+            return {
+                speaker_name: self.calculate_similarity(
+                    query_vector, candidate_embs[speaker_name]
+                )
+                for speaker_name in speaker_names
+            }
+
+        candidate_norms = np.linalg.norm(candidate_matrix, axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            scores = candidate_matrix @ query_vector / (candidate_norms * query_norm)
+        scores = np.where(candidate_norms == 0.0, 0.0, scores)
+        scores = np.nan_to_num(scores, nan=0.0)
+        return {
+            speaker_name: float(score)
+            for speaker_name, score in zip(speaker_names, scores)
+        }
 
     def _resolve_root_speaker_id(
         self,
@@ -307,15 +459,17 @@ class VoiceprintService:
         if not voiceprints:
             return None
 
-        matched_speaker_id = None
-        matched_score = self.sample_similarity_threshold
-        matched_speakers = []
-        for candidate_speaker_id, candidate_emb in voiceprints.items():
-            if candidate_speaker_id == exclude_speaker_id:
-                continue
-            similarity = self.calculate_similarity(emb, candidate_emb)
-            if similarity >= matched_score:
-                matched_speakers.append((candidate_speaker_id, similarity))
+        filtered_voiceprints = {
+            candidate_speaker_id: candidate_emb
+            for candidate_speaker_id, candidate_emb in voiceprints.items()
+            if candidate_speaker_id != exclude_speaker_id
+        }
+        similarity_scores = self.calculate_similarities(emb, filtered_voiceprints)
+        matched_speakers = [
+            (candidate_speaker_id, similarity)
+            for candidate_speaker_id, similarity in similarity_scores.items()
+            if similarity >= self.sample_similarity_threshold
+        ]
 
         sorted_speakers = sorted(matched_speakers, key=lambda x: x[1], reverse=True)
         if sorted_speakers:
@@ -334,6 +488,7 @@ class VoiceprintService:
         *,
         is_temp: bool = True,
         candidate_speaker_ids: Optional[List[str]] = None,
+        decoded_audio: Optional[Tuple[np.ndarray, int]] = None,
     ) -> VoiceprintRegisterResult:
         """
         注册声纹
@@ -343,6 +498,7 @@ class VoiceprintService:
             audio_bytes: 音频字节数据
             is_temp: 是否保存为临时声纹
             candidate_speaker_ids: 自动关联时使用的候选说话人ID列表
+            decoded_audio: 接口层已解码校验的(波形数据, 采样率)，避免重复解码
 
         Returns:
             VoiceprintRegisterResult: 注册是否成功及自动关联结果
@@ -354,12 +510,24 @@ class VoiceprintService:
                 logger.warning(f"音频文件过小: {speaker_id}")
                 return VoiceprintRegisterResult(success=False)
 
-            # 处理音频文件
-            audio_path = audio_processor.ensure_16k_wav(audio_bytes)
+            # 提取声纹特征：进程池可用时内存直传，免临时文件读写
+            if self._inference_pool is not None:
+                import soundfile as sf
 
-            # 提取声纹特征
-            emb = self.extract_voiceprint(audio_path)
-            normalized_audio_bytes = Path(audio_path).read_bytes()
+                # 归一化一次，推理与存储复用同一波形
+                waveform, sample_rate = audio_processor.normalize_to_16k_mono(
+                    audio_bytes, decoded_audio=decoded_audio
+                )
+                emb = self._inference_pool.extract_waveform(waveform, sample_rate)
+                wav_buffer = io.BytesIO()
+                sf.write(wav_buffer, waveform, sample_rate, format="WAV")
+                normalized_audio_bytes = wav_buffer.getvalue()
+            else:
+                audio_path = audio_processor.ensure_16k_wav(
+                    audio_bytes, decoded_audio=decoded_audio
+                )
+                emb = self.extract_voiceprint(audio_path)
+                normalized_audio_bytes = Path(audio_path).read_bytes()
 
             # 获取真实说话人ID（如果候选列表提供了）
             real_speaker_id = self._find_real_speaker_id(
@@ -397,7 +565,8 @@ class VoiceprintService:
     def identify_voiceprint(
         self, speaker_ids: List[str],
         audio_bytes: bytes,
-        top_k: int = 3
+        top_k: int = 3,
+        decoded_audio: Optional[Tuple[np.ndarray, int]] = None,
     ) -> List[Tuple[str, float]]:
         """
         识别声纹
@@ -405,6 +574,7 @@ class VoiceprintService:
         Args:
             speaker_ids: 候选说话人ID列表
             audio_bytes: 音频字节数据
+            decoded_audio: 接口层已解码校验的(波形数据, 采样率)，避免重复解码
 
         Returns:
             List[Tuple[str, float]]: 按分数降序排列的前top_k条评估结果
@@ -419,16 +589,17 @@ class VoiceprintService:
                 logger.warning("音频文件过小")
                 return []
 
-            # 处理音频文件
-            audio_process_start = time.time()
-            audio_path = audio_processor.ensure_16k_wav(audio_bytes)
-            audio_process_time = time.time() - audio_process_start
-            logger.debug(f"音频文件处理完成，耗时: {audio_process_time:.3f}秒")
-
-            # 提取声纹特征
+            # 提取声纹特征：进程池可用时内存直传，免临时文件读写
             extract_start = time.time()
             logger.debug("开始提取声纹特征...")
-            test_emb = self.extract_voiceprint(audio_path)
+            test_emb = self._extract_voiceprint_from_audio(
+                audio_bytes, decoded_audio
+            )
+            if test_emb is None:
+                audio_path = audio_processor.ensure_16k_wav(
+                    audio_bytes, decoded_audio=decoded_audio
+                )
+                test_emb = self.extract_voiceprint(audio_path)
             extract_time = time.time() - extract_start
             logger.debug(f"声纹特征提取完成，耗时: {extract_time:.3f}秒")
 
@@ -465,9 +636,9 @@ class VoiceprintService:
             logger.debug("开始计算相似度...")
             similarities = {}
             resolved_speaker_map = {}
-            for name, emb in voiceprints.items():
-                similarity = self.calculate_similarity(test_emb, emb)
-                if similarity is not None and similarity >= self.similarity_threshold:
+            similarity_scores = self.calculate_similarities(test_emb, voiceprints)
+            for name, similarity in similarity_scores.items():
+                if similarity >= self.similarity_threshold:
                     resolved_speaker_id = self._resolve_root_speaker_id(
                         real_speaker_map.get(name, name),
                         real_speaker_map,

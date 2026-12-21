@@ -119,6 +119,7 @@ curl -X POST 'http://127.0.0.1:8005/voiceprint/' \
 
 - 服务会先解析 `speaker_ids`，去重并去除空白项。
 - 当 `speaker_ids` 为空字符串或只包含空白时，返回 `400`。
+- 服务会在内存中解码并校验音频（非空、采样率不低于 8000Hz、时长 0.5～30 秒），不合法时返回 `400`，错误信息与注册接口一致。
 - 如果识别命中，系统会刷新命中候选的 `last_used_at`。
 - 返回结果中 `speaker_id` 为最高分候选；若最高分低于 `similarity_threshold`，则 `speaker_id` 返回空字符串，但 `candidates` 仍会保留评分结果。
 
@@ -272,7 +273,7 @@ curl -X DELETE 'http://127.0.0.1:8005/voiceprint/user_001' \
 
 ## 8. 控制台接口
 
-控制台接口统一挂载在 `/voiceprint/console` 下，不影响现有 `/voiceprint` 主接口。
+控制台接口统一挂载在 `/voiceprint/console` 下，不影响现有 `/voiceprint` 主接口。控制台页面入口为 `/console`（`/dash`、`/dash.html` 为等价别名），页面默认调用控制台专用接口。
 
 ### 8.1 GET /voiceprint/console/speakers
 
@@ -351,8 +352,96 @@ curl -X DELETE 'http://127.0.0.1:8005/voiceprint/user_001' \
 | similarity_threshold | 识别接口的匹配阈值 |
 | sample_similarity_threshold | 注册时自动关联正式说话人的阈值 |
 | target_sample_rate | 音频重采样目标采样率 |
+| torch_num_threads | PyTorch CPU 推理线程数（仅 modelscope 回退后端使用），默认 `4`，可用环境变量 `TORCH_NUM_THREADS` 覆盖，合法范围 1～64 |
+| inference_backend | 推理后端，`onnx_pool`（默认）或 `modelscope`（回退），可用环境变量 `INFERENCE_BACKEND` 覆盖 |
+| onnx_model_path | ONNX 模型文件路径，默认 `data/models/campplus_cn_3dspeaker.onnx`，可用环境变量 `ONNX_MODEL_PATH` 覆盖 |
+| inference_pool_size | 推理 worker 进程数，默认 `2`，可用环境变量 `INFERENCE_POOL_SIZE` 覆盖，合法范围 1～16 |
+| onnx_num_threads | 每个 worker 的 ONNX Runtime intra-op 线程数，默认 `1`，可用环境变量 `ONNX_NUM_THREADS` 覆盖，合法范围 1～16 |
 
 说明：
 
 - `sample_similarity_threshold` 用于注册时的自动关联逻辑。
 - `similarity_threshold` 用于识别接口判定最终 `speaker_id` 是否返回空字符串。
+
+## 11. 推理后端与 ONNX 部署
+
+### 11.1 架构说明
+
+默认推理后端为 `onnx_pool`：
+
+- 主进程负责音频解码、重采样、数据库读写与相似度计算，不加载推理模型。
+- 推理在独立的 spawn worker 进程池中执行（`ProcessPoolExecutor` + spawn 上下文），每个 worker 加载一份 ONNX Runtime 会话，绕开 GIL 与 torch 线程争抢，多请求可并行推理。
+- worker 内特征提取使用 torchaudio Kaldi Fbank（80 维、逐句均值归一化），与 ModelScope 原管线完全一致；embedding 网络（CAMPPlus，512 维输出）由 ONNX Runtime 执行，导出校验余弦相似度为 1.0。
+- ONNX 模型缺失或进程池启动失败时自动回退 ModelScope 原管线，服务不中断。
+- 识别与注册链路在进程池可用时全程免落盘：接口层内存解码校验后，服务层通过 `normalize_to_16k_mono` 在内存中完成首声道提取与 16kHz 重采样，波形直传进程池推理；注册链路的存储音频同样在内存中序列化为 16kHz 单声道 wav，不再产生临时文件。ModelScope 回退模式仍走原有临时文件链路，行为不变。
+
+### 11.2 部署步骤
+
+```bash
+conda activate voiceprint
+pip install -r requirements.txt
+# 导出 ONNX 模型（依赖已缓存的 ModelScope 模型，导出后自动做精度校验）
+python scripts/export_onnx.py
+# 启动服务
+python -m app.main
+```
+
+### 11.3 回退方式
+
+设置 `inference_backend: modelscope`（或环境变量 `INFERENCE_BACKEND=modelscope`）即回到原 ModelScope 管线，行为与旧版本一致。
+
+## 12. 单元测试
+
+### 12.1 运行方式
+
+```bash
+conda activate voiceprint
+# 全量测试（239 项，含真实 ONNX 模型集成测试，模型缺失时自动跳过）
+python -m unittest discover -s tests
+# 覆盖率统计（coverage 已加入 requirements.txt）
+python -m coverage run --source=app -m unittest discover -s tests
+python -m coverage report --skip-empty --omit='app/database/alembic/*'
+```
+
+### 12.2 覆盖范围
+
+| 测试文件 | 覆盖内容 |
+|---|---|
+| test_voiceprint_service.py | 注册/识别/自动关联/多级根ID解析（缓存、循环、自引用）、分页聚合、免落盘链路、ModelScope 回退、异常传播 |
+| test_voiceprint_db.py | 数据库层真实 ORM 集成测试（SQLite 内存库 + BYTEA 方言适配）：upsert 覆盖、过期清理、使用时间刷新、异常容错 |
+| test_voiceprint_api.py | 主接口全路由：注册/识别/列表/详情/音频/删除，400/404/422/500 分支、阈值判定、旧字段兼容 |
+| test_console_api.py | 控制台全路由与分页参数校验、OSError/ValueError 异常分支 |
+| test_audio_utils.py | 解码校验边界（时长/采样率/非法字节）、内存归一化零落盘、双声道处理、临时文件清理 |
+| test_inference_pool.py | ONNX 引擎输入校验、worker 函数守卫、真实模型进程池一致性（模型缺失自动跳过） |
+| test_application.py | 应用生命周期、调度器启停、静态页面与文档路由、数据库初始化容错 |
+| test_security.py / test_time_utils.py / test_health_api.py / test_config.py | 令牌校验、时区回退、健康检查、配置项 |
+
+核心业务模块（接口层、服务层、数据库层、音频工具、应用装配、配置）覆盖率 100%（1447/1447 语句）；排除项为 Alembic 迁移脚本、main.py 启动入口、日志格式化与 database/service.py 的 PostgreSQL 专属逻辑，依赖真实环境验证。
+
+新增测试文件：test_modelscope_pipeline.py（ModelScope 回退管线初始化/预热/CPU-GPU 分支）、test_version.py（代码版本与 BUILD.yaml 发布版本、README 安装命令一致性）。
+
+## 13. 版本发布
+
+当前正式版本：**1.0.0**。版本号统一维护在三处，由 test_version.py 保证一致性：
+
+| 位置 | 用途 |
+|---|---|
+| app/core/version.py 的 VERSION | FastAPI 应用版本、OpenAPI 文档、日志标识 |
+| BUILD.yaml 的 version | 慧码至一服务组件发布版本（snz1dpctl profile add voiceprint-api@1.0.0） |
+| README.md 安装命令 | 用户安装指引 |
+
+发布流程：修改三处版本号 → 全量测试通过 → 按 BUILD.yaml 构建多平台镜像（linux/amd64、linux/arm64）→ 发布服务组件。
+
+镜像模型分发策略：
+
+- ONNX 模型（约 28MB）直接打入镜像 `/app/data/models/campplus_cn_3dspeaker.onnx`，容器开箱即用 onnx_pool 后端，无需运行时联网下载模型；模型为平台无关的算子图，amd64/arm64 镜像共用同一文件。
+- 模型文件不入 Git（.gitignore 排除 `*.onnx` 与 `/data/`），构建镜像前需先在构建机执行 `python scripts/export_onnx.py` 生成；Dockerfile 中显式 COPY 该文件，缺失时构建直接报错，避免产出静默回退 ModelScope 的镜像。
+- `.dockerignore` 排除 `.git`、缓存、测试、logs/tmp/out 等非运行内容，但保留 `data/models`。
+- 运行时替换模型：挂载卷覆盖 `/app/data/models`，或设置环境变量 `ONNX_MODEL_PATH` 指向新模型路径。
+- BUILD.yaml 中 `data:/app/.modelscope` 卷仅用于 ModelScope 回退后端的模型缓存，onnx_pool 后端不依赖该卷。
+
+### 12.3 测试约定
+
+- 所有测试设置 `VOICEPRINT_SKIP_MODEL_INIT=1`，不加载真实模型，秒级完成。
+- 数据库测试用 SQLite 内存库替换 `db_service.with_session`，通过 `@compiles(BYTEA, "sqlite")` 适配 PostgreSQL 列类型，无需外部数据库。
+- 余弦相似度断言注意 float32 精度：512 维全 1 向量归一化后余弦可能略大于 1，精确断言需使用单位基向量。

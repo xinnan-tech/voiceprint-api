@@ -1,6 +1,6 @@
 
 name: voiceprint-api
-version: 0.0.6
+version: 1.0.0
 
 # 镜像编译参数
 docker:

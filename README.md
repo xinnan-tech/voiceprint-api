@@ -12,7 +12,7 @@ modelscope download iic/speech_campplus_sv_zh-cn_3dspeaker_16k
 # 添加数据库服务
 snz1dpctl profile add postgres@14.10
 # 添加声纹识别服务
-snz1dpctl profile add voiceprint-api@0.0.4 \
+snz1dpctl profile add voiceprint-api@1.0.0 \
   --volume /root/.cache/modelscope/hub/models/iic/speech_campplus_sv_zh-cn_3dspeaker_16k:/app/.modelscope/models/iic/speech_campplus_sv_zh-cn_3dspeaker_16k:z \
   --overlay
 ```

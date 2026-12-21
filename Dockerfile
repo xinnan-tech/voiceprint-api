@@ -45,10 +45,15 @@ COPY --from=builder /app/.venv /app/.venv
 ENV PATH="$PATH:/app/.venv/bin"
 
 # 创建必要的目录
-RUN mkdir -p tmp data
+RUN mkdir -p tmp data/models
 
-# 复制应用代码
+# 复制应用代码（.dockerignore 已排除缓存/测试/运行产物）
 COPY . .
+
+# 显式打入 ONNX 声纹模型（约 28MB，平台无关，amd64/arm64 通用）
+# 保证容器开箱即用 onnx_pool 后端，不依赖运行时下载 ModelScope 模型
+# 如需替换模型，可挂载卷覆盖 /app/data/models 或设置 ONNX_MODEL_PATH
+COPY data/models/campplus_cn_3dspeaker.onnx /app/data/models/campplus_cn_3dspeaker.onnx
 
 # 启动命令
 CMD ["python", "start_server.py"]

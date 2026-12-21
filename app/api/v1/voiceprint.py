@@ -180,7 +180,8 @@ async def register_voiceprint(
             allow_empty=raw_candidate_speaker_ids is None,
         )
 
-        if not audio_processor.validate_audio_file(audio_bytes):
+        decoded_audio = audio_processor.decode_and_validate(audio_bytes)
+        if decoded_audio is None:
             raise HTTPException(status_code=400, detail="无效的音频文件，请检查格式、采样率和时长")
 
         register_result = voiceprint_service.register_voiceprint(
@@ -188,6 +189,7 @@ async def register_voiceprint(
             audio_bytes,
             is_temp=is_temp,
             candidate_speaker_ids=parsed_candidate_speaker_ids,
+            decoded_audio=decoded_audio,
         )
 
         if not register_result.success:
@@ -233,12 +235,17 @@ async def identify_voiceprint(
             f"候选说话人ID解析完成，共{len(candidate_ids)}个，耗时: {parse_time:.3f}秒"
         )
 
+        decoded_audio = audio_processor.decode_and_validate(audio_bytes)
+        if decoded_audio is None:
+            raise HTTPException(status_code=400, detail="无效的音频文件，请检查格式、采样率和时长")
+
         identify_start = time.time()
         logger.info("开始调用声纹识别服务...")
         top_results = voiceprint_service.identify_voiceprint(
             candidate_ids,
             audio_bytes,
             top_k=top_k,
+            decoded_audio=decoded_audio,
         )
         identify_time = time.time() - identify_start
         logger.info(f"声纹识别服务调用完成，耗时: {identify_time:.3f}秒")

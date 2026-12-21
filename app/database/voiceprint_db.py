@@ -189,7 +189,7 @@ class VoiceprintDB:
                 )
                 result = session.exec(delete_stmt).first()
                 if result:
-                    session.delete(result)
+                    session.delete(self._unwrap_voiceprint_row(result))
                     session.commit()
                     logger.info(f"声纹特征删除成功: {speaker_id}")
                     return True

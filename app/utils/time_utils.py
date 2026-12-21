@@ -6,8 +6,9 @@ _timezone_map = {
 }
 
 def current_timezone():
+    """获取当前时区，未知 TZ 时回退 Asia/Shanghai。"""
     zone_name = os.getenv("TZ", "Asia/Shanghai")
-    return _timezone_map[zone_name] if _timezone_map[zone_name] else current_timezone()
+    return _timezone_map.get(zone_name, _timezone_map["Asia/Shanghai"])
 
 def current_timezone_now():
     return datetime.now(current_timezone())

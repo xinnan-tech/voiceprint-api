@@ -176,6 +176,33 @@ class Settings:
                 0,
             ),
         )
+        torch_num_threads = os.environ.get(
+            "TORCH_NUM_THREADS",
+            config.get("voiceprint", {}).get("torch_num_threads", 4),
+        )
+        inference_backend = os.environ.get(
+            "INFERENCE_BACKEND",
+            config.get("voiceprint", {}).get("inference_backend", "onnx_pool"),
+        ).lower()
+        if inference_backend not in {"onnx_pool", "modelscope"}:
+            logger.warning(
+                f"无效的 inference_backend: {inference_backend}，回退为 onnx_pool"
+            )
+            inference_backend = "onnx_pool"
+        onnx_model_path = os.environ.get(
+            "ONNX_MODEL_PATH",
+            config.get("voiceprint", {}).get(
+                "onnx_model_path", "data/models/campplus_cn_3dspeaker.onnx"
+            ),
+        )
+        inference_pool_size = os.environ.get(
+            "INFERENCE_POOL_SIZE",
+            config.get("voiceprint", {}).get("inference_pool_size", 2),
+        )
+        onnx_num_threads = os.environ.get(
+            "ONNX_NUM_THREADS",
+            config.get("voiceprint", {}).get("onnx_num_threads", 1),
+        )
         config["voiceprint"] = {
             "similarity_threshold": float(similarity_threshold),
             "sample_similarity_threshold": float(sample_similarity_threshold),
@@ -190,6 +217,11 @@ class Settings:
             "temp_voiceprint_cleanup_minute": int(
                 temp_voiceprint_cleanup_minute
             ),
+            "torch_num_threads": int(torch_num_threads),
+            "inference_backend": inference_backend,
+            "onnx_model_path": str(onnx_model_path),
+            "inference_pool_size": int(inference_pool_size),
+            "onnx_num_threads": int(onnx_num_threads),
         }
 
         config["server"] = {
@@ -266,6 +298,48 @@ class Settings:
     def target_sample_rate(self) -> int:
         """目标音频采样率"""
         return self.voiceprint.get("target_sample_rate", 16000)
+
+    @property
+    def torch_num_threads(self) -> int:
+        """PyTorch CPU 推理线程数（1-64，非法值回退为4）"""
+        num_threads = self.voiceprint.get("torch_num_threads", 4)
+        if not 1 <= num_threads <= 64:
+            logger.warning(f"无效的 torch_num_threads: {num_threads}，回退为4")
+            return 4
+        return num_threads
+
+    @property
+    def inference_backend(self) -> str:
+        """推理后端：onnx_pool（默认，spawn进程池+ONNX）或 modelscope（回退）。"""
+        backend = self.voiceprint.get("inference_backend", "onnx_pool")
+        if backend not in {"onnx_pool", "modelscope"}:
+            return "onnx_pool"
+        return backend
+
+    @property
+    def onnx_model_path(self) -> str:
+        """ONNX 声纹模型文件路径。"""
+        return self.voiceprint.get(
+            "onnx_model_path", "data/models/campplus_cn_3dspeaker.onnx"
+        )
+
+    @property
+    def inference_pool_size(self) -> int:
+        """推理 worker 进程数（1-16，非法值回退为2）。"""
+        pool_size = self.voiceprint.get("inference_pool_size", 2)
+        if not 1 <= pool_size <= 16:
+            logger.warning(f"无效的 inference_pool_size: {pool_size}，回退为2")
+            return 2
+        return pool_size
+
+    @property
+    def onnx_num_threads(self) -> int:
+        """每个推理 worker 的 ONNX Runtime intra-op 线程数（1-16，非法回退1）。"""
+        num_threads = self.voiceprint.get("onnx_num_threads", 1)
+        if not 1 <= num_threads <= 16:
+            logger.warning(f"无效的 onnx_num_threads: {num_threads}，回退为1")
+            return 1
+        return num_threads
 
     @property
     def tmp_dir(self) -> str:

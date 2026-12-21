@@ -29,6 +29,16 @@ voiceprint:
   sample_similarity_threshold: 0.6
   # 音频重采样目标采样率
   target_sample_rate: 16000
+  # PyTorch CPU 推理线程数（实测 1-4 差异极小，8 线程反而变慢；仅 modelscope 回退后端使用）
+  torch_num_threads: 4
+  # 推理后端：onnx_pool（默认，ONNX Runtime + spawn 进程池）或 modelscope（回退）
+  inference_backend: onnx_pool
+  # ONNX 模型路径（先执行 python scripts/export_onnx.py 生成）
+  onnx_model_path: data/models/campplus_cn_3dspeaker.onnx
+  # 推理 worker 进程数（1-16）
+  inference_pool_size: 2
+  # 每个 worker 的 ONNX Runtime intra-op 线程数（1-16）
+  onnx_num_threads: 1
   # 是否启用临时声纹自动清理
   temp_voiceprint_cleanup_enabled: true
   # 临时声纹保留天数

@@ -119,6 +119,7 @@ def get_lifespan(*, fix_migration=False):
             if scheduler is not None:
                 scheduler.shutdown(wait=False)
                 logger.info("临时声纹清理调度器已停止")
+            voiceprint_service.shutdown()
     return lifespan
 
 def create_app() -> FastAPI:
@@ -197,6 +198,7 @@ def create_app() -> FastAPI:
         """主页入口。"""
         return FileResponse(HOME_INDEX_PATH)
 
+    @app.get("/console", include_in_schema=False)
     @app.get("/dash", include_in_schema=False)
     @app.get("/dash.html", include_in_schema=False)
     def dash_page():
