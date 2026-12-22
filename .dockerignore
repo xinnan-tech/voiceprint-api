@@ -1,0 +1,36 @@
+# 版本控制与本地工具
+.git
+.github
+.gitignore
+.snz1dp
+.vscode
+.idea
+.DS_Store
+
+# Python 缓存与虚拟环境
+__pycache__
+*.py[cod]
+.venv
+venv
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+.coverage.*
+coverage.xml
+htmlcov
+
+# 运行时产物（模型目录 data/models 保留，随镜像分发）
+logs
+tmp
+out
+data/*
+!data/models
+
+# 测试与开发文件（不影响运行）
+tests
+doc
+*.log
+*.db
+*.sqlite
+*.sqlite3

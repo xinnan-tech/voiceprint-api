@@ -1,10 +1,11 @@
+import io
 import os
 import tempfile
 import soundfile as sf
 import librosa
 import numpy as np
 import time
-from typing import Tuple
+from typing import Optional, Tuple
 from ..core.config import settings
 from ..core.logger import get_logger
 
@@ -20,12 +21,105 @@ class AudioProcessor:
         # 确保临时目录存在
         os.makedirs(self.tmp_dir, exist_ok=True)
 
-    def ensure_16k_wav(self, audio_bytes: bytes) -> str:
+    def decode_and_validate(self, audio_bytes: bytes) -> Optional[Tuple[np.ndarray, int]]:
+        """
+        在内存中解码并校验音频，避免注册链路上的重复磁盘读写。
+
+        校验规则：非空、采样率不低于8000Hz、时长0.5-30秒。
+
+        Args:
+            audio_bytes: 音频字节数据
+
+        Returns:
+            Optional[Tuple[np.ndarray, int]]: 校验通过返回(波形数据, 采样率)，否则返回None
+        """
+        start_time = time.time()
+        logger.debug(f"开始音频解码校验，输入大小: {len(audio_bytes)}字节")
+
+        try:
+            data, sample_rate = sf.read(io.BytesIO(audio_bytes))
+        except (sf.LibsndfileError, RuntimeError, ValueError) as decode_error:
+            logger.warning(f"音频解码失败: {decode_error}")
+            return None
+
+        if len(data) == 0:
+            logger.warning("音频文件为空")
+            return None
+
+        if sample_rate < 8000:
+            logger.warning(f"采样率过低: {sample_rate}Hz")
+            return None
+
+        duration = len(data) / sample_rate
+        if duration < 0.5:
+            logger.warning(f"音频时长过短: {duration:.2f}秒")
+            return None
+        if duration > 30:
+            logger.warning(f"音频时长过长: {duration:.2f}秒")
+            return None
+
+        total_time = time.time() - start_time
+        logger.debug(
+            f"音频解码校验通过: {duration:.2f}秒, {sample_rate}Hz，耗时: {total_time:.3f}秒"
+        )
+        return data, sample_rate
+
+    def normalize_to_16k_mono(
+        self,
+        audio_bytes: bytes,
+        *,
+        decoded_audio: Optional[Tuple[np.ndarray, int]] = None,
+    ) -> Tuple[np.ndarray, int]:
+        """在内存中完成解码、首声道提取与16kHz重采样，全程不落盘。
+
+        供 ONNX 进程池推理链路使用：归一化后的波形直接派发给 worker，
+        省掉临时 wav 文件的写入与回读。
+
+        Args:
+            audio_bytes: 音频字节数据
+            decoded_audio: 已解码的(波形数据, 采样率)，提供时跳过重复解码
+
+        Returns:
+            Tuple[np.ndarray, int]: (16kHz单声道float32波形, 16000)
+        """
+        start_time = time.time()
+        if decoded_audio is not None:
+            data, sample_rate = decoded_audio
+        else:
+            data, sample_rate = sf.read(io.BytesIO(audio_bytes), dtype="float32")
+
+        if data.ndim == 2:
+            data = data[:, 0]
+
+        if sample_rate != self.target_sample_rate:
+            resample_start = time.time()
+            data = librosa.resample(
+                data, orig_sr=sample_rate, target_sr=self.target_sample_rate
+            )
+            sample_rate = self.target_sample_rate
+            logger.debug(
+                f"内存重采样完成，耗时: {time.time() - resample_start:.3f}秒"
+            )
+
+        waveform = np.ascontiguousarray(data, dtype=np.float32)
+        logger.debug(
+            f"内存音频归一化完成: {len(waveform)/sample_rate:.2f}秒, "
+            f"{sample_rate}Hz，总耗时: {time.time() - start_time:.3f}秒"
+        )
+        return waveform, sample_rate
+
+    def ensure_16k_wav(
+        self,
+        audio_bytes: bytes,
+        *,
+        decoded_audio: Optional[Tuple[np.ndarray, int]] = None,
+    ) -> str:
         """
         将任意采样率的wav bytes转为16kHz wav临时文件
 
         Args:
             audio_bytes: 音频字节数据
+            decoded_audio: 已解码的(波形数据, 采样率)，提供时跳过原始字节的落盘与重复解码
 
         Returns:
             str: 临时文件路径
@@ -33,20 +127,24 @@ class AudioProcessor:
         start_time = time.time()
         logger.debug(f"开始音频处理，输入大小: {len(audio_bytes)}字节")
 
-        with tempfile.NamedTemporaryFile(
-            delete=False, suffix=".wav", dir=self.tmp_dir
-        ) as tmpf:
-            tmpf.write(audio_bytes)
-            tmp_path = tmpf.name
-
+        tmp_path = None
         try:
-            # 读取原采样率
-            read_start = time.time()
-            data, sr = sf.read(tmp_path)
-            read_time = time.time() - read_start
-            logger.debug(
-                f"音频文件读取完成，采样率: {sr}Hz，时长: {len(data)/sr:.2f}秒，耗时: {read_time:.3f}秒"
-            )
+            if decoded_audio is not None:
+                data, sr = decoded_audio
+            else:
+                with tempfile.NamedTemporaryFile(
+                    delete=False, suffix=".wav", dir=self.tmp_dir
+                ) as tmpf:
+                    tmpf.write(audio_bytes)
+                    tmp_path = tmpf.name
+
+                # 读取原采样率
+                read_start = time.time()
+                data, sr = sf.read(tmp_path)
+                read_time = time.time() - read_start
+                logger.debug(
+                    f"音频文件读取完成，采样率: {sr}Hz，时长: {len(data)/sr:.2f}秒，耗时: {read_time:.3f}秒"
+                )
 
             if sr != self.target_sample_rate:
                 # librosa重采样，支持多通道
@@ -54,11 +152,11 @@ class AudioProcessor:
                 logger.debug(f"开始音频重采样: {sr}Hz -> {self.target_sample_rate}Hz")
 
                 if data.ndim == 1:
-                    data_rs = librosa.resample(
+                    data = librosa.resample(
                         data, orig_sr=sr, target_sr=self.target_sample_rate
                     )
                 else:
-                    data_rs = np.vstack(
+                    data = np.vstack(
                         [
                             librosa.resample(
                                 data[:, ch],
@@ -68,26 +166,36 @@ class AudioProcessor:
                             for ch in range(data.shape[1])
                         ]
                     ).T
+                sr = self.target_sample_rate
 
                 resample_time = time.time() - resample_start
                 logger.debug(f"音频重采样完成，耗时: {resample_time:.3f}秒")
+                resampled = True
+            else:
+                resampled = False
 
-                # 写入重采样后的音频
+            if tmp_path is None or decoded_audio is not None or resampled:
+                # 预解码路径尚未落盘；重采样后需写回最终音频
+                if tmp_path is None:
+                    with tempfile.NamedTemporaryFile(
+                        delete=False, suffix=".wav", dir=self.tmp_dir
+                    ) as tmpf:
+                        tmp_path = tmpf.name
                 write_start = time.time()
-                sf.write(tmp_path, data_rs, self.target_sample_rate)
+                sf.write(tmp_path, data, sr)
                 write_time = time.time() - write_start
-                logger.debug(f"重采样音频写入完成，耗时: {write_time:.3f}秒")
+                logger.debug(f"音频写入完成，耗时: {write_time:.3f}秒")
 
             total_time = time.time() - start_time
             logger.debug(f"音频处理完成，总耗时: {total_time:.3f}秒")
             return tmp_path
 
-        except Exception as e:
+        except (sf.LibsndfileError, RuntimeError, ValueError) as process_error:
             # 清理临时文件
-            if os.path.exists(tmp_path):
+            if tmp_path and os.path.exists(tmp_path):
                 os.remove(tmp_path)
             total_time = time.time() - start_time
-            logger.error(f"音频处理失败，总耗时: {total_time:.3f}秒，错误: {e}")
+            logger.error(f"音频处理失败，总耗时: {total_time:.3f}秒，错误: {process_error}")
             raise
 
     def validate_audio_file(self, audio_bytes: bytes) -> bool:

@@ -99,10 +99,11 @@ def setup_logging(level: Optional[str] = None) -> None:
     """
     # 获取配置
     log_level = level or settings.logging.get("level", "INFO")
+    log_dir = settings.logging.get("path", "logs")
 
     # 确保日志目录存在
-    log_dir = "logs"
-    os.makedirs(log_dir, exist_ok=True)
+    if log_dir != "disabled":
+        os.makedirs(log_dir, exist_ok=True)
 
     # 控制台输出格式 - 分段颜色显示
     console_format = (
@@ -130,18 +131,19 @@ def setup_logging(level: Optional[str] = None) -> None:
     )
 
     # 添加文件处理器
-    logger.add(
-        os.path.join(log_dir, "voiceprint_api.log"),
-        format=file_format,
-        level=log_level,
-        rotation="10 MB",
-        retention="7 days",
-        compression="gz",
-        encoding="utf-8",
-        backtrace=True,
-        diagnose=True,
-        enqueue=True,
-    )
+    if log_dir != "disabled":
+        logger.add(
+            os.path.join(log_dir, "voiceprint_api.log"),
+            format=file_format,
+            level=log_level,
+            rotation="10 MB",
+            retention="7 days",
+            compression="gz",
+            encoding="utf-8",
+            backtrace=True,
+            diagnose=True,
+            enqueue=True,
+        )
 
     # 拦截所有logging日志
     # 1. 移除root logger的所有handler
@@ -206,6 +208,10 @@ class Logger:
     def start(self, operation: str, *args, **kwargs):
         """开始操作日志"""
         self._logger.info(f"🚀 开始: {operation}", *args, **kwargs)
+
+    def exception(self, message: str, *args, **kwargs):
+        """异常日志"""
+        self._logger.exception(f"💥 异常: {message}", *args, **kwargs)
 
     def complete(
         self, operation: str, duration: Optional[float] = None, *args, **kwargs

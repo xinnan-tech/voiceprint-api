@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>声纹控制台</title>
+	<style>
+		:root {
+			--bg: #f6f1e8;
+			--panel: rgba(255, 251, 245, 0.88);
+			--panel-strong: #fffaf2;
+			--line: rgba(112, 79, 42, 0.15);
+			--text: #2e2418;
+			--muted: #74624f;
+			--accent: #9f3d22;
+			--accent-soft: #d97a45;
+			--success: #26634b;
+			--danger: #9e2f2f;
+			--shadow: 0 18px 50px rgba(88, 55, 26, 0.12);
+		}
+
+		* {
+			box-sizing: border-box;
+		}
+
+		body {
+			margin: 0;
+			min-height: 100vh;
+			font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+			color: var(--text);
+			background:
+				radial-gradient(circle at top left, rgba(217, 122, 69, 0.18), transparent 28%),
+				radial-gradient(circle at bottom right, rgba(78, 136, 116, 0.16), transparent 24%),
+				linear-gradient(160deg, #f9f5ef 0%, #efe2cf 100%);
+		}
+
+		.shell {
+			max-width: 1480px;
+			margin: 0 auto;
+			padding: 32px 20px 48px;
+		}
+
+		.hero {
+			display: flex;
+			justify-content: space-between;
+			gap: 24px;
+			align-items: end;
+			margin-bottom: 24px;
+		}
+
+		.hero h1 {
+			margin: 0;
+			font-size: clamp(34px, 4vw, 54px);
+			letter-spacing: 0.04em;
+			font-family: Georgia, "Songti SC", serif;
+		}
+
+		.hero p {
+			max-width: 720px;
+			margin: 10px 0 0;
+			color: var(--muted);
+			line-height: 1.6;
+		}
+
+		.badge {
+			padding: 10px 14px;
+			border-radius: 999px;
+			background: rgba(159, 61, 34, 0.08);
+			color: var(--accent);
+			font-size: 13px;
+			font-weight: 700;
+			letter-spacing: 0.08em;
+			text-transform: uppercase;
+			white-space: nowrap;
+		}
+
+		.grid {
+			display: grid;
+			grid-template-columns: 1.1fr 0.9fr;
+			gap: 20px;
+		}
+
+		.column {
+			display: grid;
+			gap: 20px;
+		}
+
+		.card {
+			background: var(--panel);
+			backdrop-filter: blur(14px);
+			border: 1px solid var(--line);
+			border-radius: 24px;
+			box-shadow: var(--shadow);
+			overflow: hidden;
+		}
+
+		.card-header {
+			display: flex;
+			justify-content: space-between;
+			align-items: center;
+			padding: 18px 20px;
+			border-bottom: 1px solid var(--line);
+			background: linear-gradient(180deg, rgba(255,255,255,0.5), rgba(255,255,255,0));
+		}
+
+		.card-header h2 {
+			margin: 0;
+			font-size: 18px;
+		}
+
+		.card-body {
+			padding: 20px;
+		}
+
+		.toolbar,
+		.inline-fields,
+		.action-row {
+			display: flex;
+			gap: 12px;
+			flex-wrap: wrap;
+			align-items: center;
+		}
+
+		input,
+		textarea,
+		button,
+		select {
+			font: inherit;
+		}
+
+		input[type="text"],
+		input[type="password"],
+		input[type="number"],
+		textarea {
+			width: 100%;
+			border: 1px solid rgba(112, 79, 42, 0.18);
+			border-radius: 14px;
+			padding: 12px 14px;
+			background: rgba(255, 255, 255, 0.72);
+			color: var(--text);
+			outline: none;
+			transition: border-color 0.2s ease, box-shadow 0.2s ease;
+		}
+
+		input:focus,
+		textarea:focus {
+			border-color: rgba(159, 61, 34, 0.55);
+			box-shadow: 0 0 0 4px rgba(159, 61, 34, 0.08);
+		}
+
+		textarea {
+			min-height: 92px;
+			resize: vertical;
+		}
+
+		label.field {
+			display: grid;
+			gap: 8px;
+			color: var(--muted);
+			font-size: 13px;
+			flex: 1 1 220px;
+		}
+
+		label.file-field {
+			display: grid;
+			gap: 8px;
+			color: var(--muted);
+			font-size: 13px;
+		}
+
+		input[type="file"] {
+			display: block;
+			width: 100%;
+			color: var(--muted);
+		}
+
+		input[type="checkbox"] {
+			width: 18px;
+			height: 18px;
+			accent-color: var(--accent);
+		}
+
+		button {
+			border: none;
+			border-radius: 14px;
+			padding: 12px 18px;
+			cursor: pointer;
+			transition: transform 0.16s ease, opacity 0.16s ease;
+		}
+
+		button:hover {
+			transform: translateY(-1px);
+		}
+
+		button.primary {
+			background: linear-gradient(135deg, var(--accent), var(--accent-soft));
+			color: #fff8f1;
+			font-weight: 700;
+		}
+
+		button.secondary {
+			background: rgba(159, 61, 34, 0.08);
+			color: var(--accent);
+			font-weight: 700;
+		}
+
+		button.ghost {
+			background: transparent;
+			border: 1px solid rgba(112, 79, 42, 0.18);
+			color: var(--text);
+		}
+
+		button.danger {
+			background: rgba(158, 47, 47, 0.1);
+			color: var(--danger);
+			font-weight: 700;
+		}
+
+		.table-wrap {
+			overflow: auto;
+			border-radius: 18px;
+			border: 1px solid rgba(112, 79, 42, 0.14);
+		}
+
+		table {
+			width: 100%;
+			border-collapse: collapse;
+			min-width: 560px;
+		}
+
+		th,
+		td {
+			padding: 14px 16px;
+			text-align: left;
+			border-bottom: 1px solid rgba(112, 79, 42, 0.08);
+		}
+
+		th {
+			font-size: 12px;
+			text-transform: uppercase;
+			letter-spacing: 0.08em;
+			color: var(--muted);
+			background: rgba(255, 255, 255, 0.58);
+		}
+
+		tr[data-active="true"] {
+			background: rgba(159, 61, 34, 0.08);
+		}
+
+		tr:hover {
+			background: rgba(255, 255, 255, 0.55);
+		}
+
+		.pill {
+			display: inline-flex;
+			align-items: center;
+			gap: 6px;
+			padding: 6px 10px;
+			border-radius: 999px;
+			font-size: 12px;
+			font-weight: 700;
+		}
+
+		.pill.temp {
+			background: rgba(217, 122, 69, 0.12);
+			color: #9f3d22;
+		}
+
+		.pill.fixed {
+			background: rgba(38, 99, 75, 0.12);
+			color: var(--success);
+		}
+
+		.detail-grid {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 14px;
+		}
+
+		.stat {
+			padding: 14px;
+			border-radius: 16px;
+			background: rgba(255, 255, 255, 0.56);
+			border: 1px solid rgba(112, 79, 42, 0.1);
+		}
+
+		.stat span {
+			display: block;
+			font-size: 12px;
+			color: var(--muted);
+			margin-bottom: 6px;
+		}
+
+		.stat strong {
+			font-size: 16px;
+			word-break: break-word;
+		}
+
+		.hint {
+			margin: 0;
+			color: var(--muted);
+			line-height: 1.6;
+			font-size: 13px;
+		}
+
+		.notice {
+			min-height: 52px;
+			padding: 14px 16px;
+			border-radius: 16px;
+			border: 1px solid rgba(112, 79, 42, 0.12);
+			background: rgba(255,255,255,0.52);
+			line-height: 1.5;
+			color: var(--muted);
+		}
+
+		.notice[data-tone="success"] {
+			color: var(--success);
+			border-color: rgba(38, 99, 75, 0.2);
+			background: rgba(38, 99, 75, 0.08);
+		}
+
+		.notice[data-tone="error"] {
+			color: var(--danger);
+			border-color: rgba(158, 47, 47, 0.24);
+			background: rgba(158, 47, 47, 0.08);
+		}
+
+		.candidate-list {
+			display: grid;
+			gap: 10px;
+			margin-top: 16px;
+		}
+
+		.candidate-item {
+			display: flex;
+			justify-content: space-between;
+			gap: 12px;
+			padding: 12px 14px;
+			background: rgba(255,255,255,0.6);
+			border-radius: 14px;
+			border: 1px solid rgba(112, 79, 42, 0.12);
+		}
+
+		.muted {
+			color: var(--muted);
+		}
+
+		@media (max-width: 1120px) {
+			.grid {
+				grid-template-columns: 1fr;
+			}
+		}
+
+		@media (max-width: 640px) {
+			.shell {
+				padding: 20px 14px 36px;
+			}
+
+			.hero {
+				flex-direction: column;
+				align-items: start;
+			}
+
+			.detail-grid {
+				grid-template-columns: 1fr;
+			}
+
+			table {
+				min-width: 460px;
+			}
+		}
+	</style>
+</head>
+<body>
+<div class="shell">
+	<section class="hero">
+		<div>
+			<h1>声纹控制台</h1>
+			<p>支持说话人列表查询、详情查看、音频播放、注册或覆盖、删除，以及候选集合内的声纹识别。</p>
+		</div>
+		<div class="notice" id="globalNotice">控制台已就绪，先刷新列表确认当前数据。</div>
+	</section>
+
+	<section class="grid">
+		<div class="column">
+			<article class="card">
+				<div class="card-header">
+					<h2>说话人列表</h2>
+					<div class="toolbar">
+						<button class="secondary" id="refreshListButton" type="button">刷新列表</button>
+					</div>
+				</div>
+				<div class="card-body">
+					<div class="toolbar">
+						<label class="field">
+							<span>按 speaker_id 过滤</span>
+							<input id="filterSpeakerId" type="text" placeholder="支持单个或逗号分隔多个 speaker_id">
+						</label>
+						<label class="field" style="max-width: 140px;">
+							<span>Limit</span>
+							<input id="listLimit" type="number" min="1" value="20">
+						</label>
+					</div>
+					<p class="hint">点击列表行查看详情并播放已保存音频。同一个 speaker_id 再次上传会直接覆盖更新。</p>
+					<div class="table-wrap">
+						<table>
+							<thead>
+							<tr>
+								<th>Speaker ID</th>
+								<th>类型</th>
+								<th>关联真实说话人</th>
+							</tr>
+							</thead>
+							<tbody id="speakerTableBody">
+							<tr><td colspan="3" class="muted">暂无数据</td></tr>
+							</tbody>
+						</table>
+					</div>
+				</div>
+			</article>
+
+			<article class="card">
+				<div class="card-header">
+					<h2>说话人详情与播放</h2>
+					<div class="action-row">
+						<button class="ghost" id="playSavedAudioButton" type="button" disabled>播放已保存音频</button>
+						<button class="danger" id="deleteSpeakerButton" type="button" disabled>删除当前说话人</button>
+					</div>
+				</div>
+				<div class="card-body">
+					<div class="detail-grid">
+						<div class="stat"><span>speaker_id</span><strong id="detailSpeakerId">-</strong></div>
+						<div class="stat"><span>类型</span><strong id="detailIsTemp">-</strong></div>
+						<div class="stat"><span>real_speaker_id</span><strong id="detailRealSpeakerId">-</strong></div>
+						<div class="stat"><span>状态</span><strong id="detailStatus">未选择记录</strong></div>
+					</div>
+					<div style="margin-top: 16px; display: grid; gap: 12px;">
+						<audio id="savedAudioPlayer" controls preload="none" style="width: 100%;"></audio>
+						<p class="hint">“播放已保存音频”会通过独立音频接口获取数据库中的音频并在页面内播放。</p>
+					</div>
+				</div>
+			</article>
+		</div>
+
+		<div class="column">
+			<article class="card">
+				<div class="card-header">
+					<h2>访问令牌管理</h2>
+				</div>
+				<div class="card-body">
+					<label class="field">
+						<span>访问令牌</span>
+						<input id="accessTokenInput" type="password" placeholder="请输入访问令牌（Bearer Token）">
+					</label>
+					<div class="action-row" style="margin-top: 14px;">
+						<button class="secondary" id="saveAccessTokenButton" type="button">保存令牌</button>
+						<button class="ghost" id="clearAccessTokenButton" type="button">清除令牌</button>
+					</div>
+					<p class="hint muted" id="accessTokenStatus" style="margin-top: 12px;">保存后写入浏览器 localStorage，刷新后仍可用。</p>
+				</div>
+			</article>
+
+			<article class="card">
+				<div class="card-header">
+					<h2>注册 / 覆盖声纹</h2>
+					<button class="primary" id="saveSpeakerButton" type="button">提交保存</button>
+				</div>
+				<div class="card-body">
+					<div class="inline-fields">
+						<label class="field">
+							<span>speaker_id</span>
+							<input id="registerSpeakerId" type="text" placeholder="例如 temp_user_001">
+						</label>
+						<label class="field">
+							<span>候选关联 speaker_ids</span>
+							<input id="registerCandidateIds" type="text" placeholder="逗号分隔，例如 user_a,user_b">
+						</label>
+					</div>
+					<div class="action-row" style="margin-top: 14px;">
+						<label style="display: inline-flex; gap: 10px; align-items: center; color: var(--muted);">
+							<input id="registerIsTemp" type="checkbox" checked>
+							作为临时声纹保存
+						</label>
+					</div>
+					<label class="file-field" style="margin-top: 14px;">
+						<span>上传音频文件</span>
+						<input id="registerFile" type="file" accept="audio/wav,audio/*">
+					</label>
+					<div style="margin-top: 14px; display: grid; gap: 10px;">
+						<audio id="registerPreviewPlayer" controls preload="none" style="width: 100%;"></audio>
+						<p class="hint">选择本地文件后会先在浏览器内预览；提交后如果 speaker_id 已存在，将覆盖数据库中的现有声纹与音频。</p>
+					</div>
+				</div>
+			</article>
+
+			<article class="card">
+				<div class="card-header">
+					<h2>声纹识别</h2>
+					<button class="primary" id="identifyButton" type="button">开始识别</button>
+				</div>
+				<div class="card-body">
+					<label class="field">
+						<span>候选 speaker_ids</span>
+						<textarea id="identifySpeakerIds" placeholder="逗号分隔，至少填写一个说话人 ID"></textarea>
+					</label>
+					<div class="inline-fields" style="margin-top: 14px;">
+						<label class="field" style="max-width: 140px;">
+							<span>Top K</span>
+							<input id="identifyTopK" type="number" min="1" value="3">
+						</label>
+						<label class="file-field" style="flex: 1 1 240px; margin: 0;">
+							<span>识别音频</span>
+							<input id="identifyFile" type="file" accept="audio/wav,audio/*">
+						</label>
+					</div>
+					<div style="margin-top: 14px; display: grid; gap: 10px;">
+						<audio id="identifyPreviewPlayer" controls preload="none" style="width: 100%;"></audio>
+						<div class="notice" id="identifySummary">尚未执行识别。</div>
+						<div class="candidate-list" id="identifyCandidates"></div>
+					</div>
+				</div>
+			</article>
+		</div>
+	</section>
+</div>
+
+<script>
+	const apiBase = "/voiceprint/console";
+	const ACCESS_TOKEN_STORAGE_KEY = "voiceprint_access_token";
+	const state = {
+		selectedSpeakerId: null,
+		selectedSpeaker: null,
+		registerPreviewUrl: null,
+		identifyPreviewUrl: null,
+		accessToken: "",
+		savedAudioObjectUrl: null,
+	};
+
+	const elements = {
+		globalNotice: document.getElementById("globalNotice"),
+		accessTokenInput: document.getElementById("accessTokenInput"),
+		saveAccessTokenButton: document.getElementById("saveAccessTokenButton"),
+		clearAccessTokenButton: document.getElementById("clearAccessTokenButton"),
+		accessTokenStatus: document.getElementById("accessTokenStatus"),
+		filterSpeakerId: document.getElementById("filterSpeakerId"),
+		listLimit: document.getElementById("listLimit"),
+		refreshListButton: document.getElementById("refreshListButton"),
+		speakerTableBody: document.getElementById("speakerTableBody"),
+		detailSpeakerId: document.getElementById("detailSpeakerId"),
+		detailIsTemp: document.getElementById("detailIsTemp"),
+		detailRealSpeakerId: document.getElementById("detailRealSpeakerId"),
+		detailStatus: document.getElementById("detailStatus"),
+		playSavedAudioButton: document.getElementById("playSavedAudioButton"),
+		deleteSpeakerButton: document.getElementById("deleteSpeakerButton"),
+		savedAudioPlayer: document.getElementById("savedAudioPlayer"),
+		registerSpeakerId: document.getElementById("registerSpeakerId"),
+		registerCandidateIds: document.getElementById("registerCandidateIds"),
+		registerIsTemp: document.getElementById("registerIsTemp"),
+		registerFile: document.getElementById("registerFile"),
+		registerPreviewPlayer: document.getElementById("registerPreviewPlayer"),
+		saveSpeakerButton: document.getElementById("saveSpeakerButton"),
+		identifySpeakerIds: document.getElementById("identifySpeakerIds"),
+		identifyTopK: document.getElementById("identifyTopK"),
+		identifyFile: document.getElementById("identifyFile"),
+		identifyPreviewPlayer: document.getElementById("identifyPreviewPlayer"),
+		identifyButton: document.getElementById("identifyButton"),
+		identifySummary: document.getElementById("identifySummary"),
+		identifyCandidates: document.getElementById("identifyCandidates"),
+	};
+
+	function setNotice(message, tone = "neutral") {
+		elements.globalNotice.textContent = message;
+		elements.globalNotice.dataset.tone = tone;
+	}
+
+	function normalizeToken(rawToken) {
+		return (rawToken || "").trim();
+	}
+
+	function getMaskedToken(token) {
+		const normalizedToken = normalizeToken(token);
+		if (!normalizedToken) {
+			return "";
+		}
+		if (normalizedToken.length <= 8) {
+			return "****";
+		}
+		return `${normalizedToken.slice(0, 4)}***${normalizedToken.slice(-4)}`;
+	}
+
+	function renderAccessTokenStatus() {
+		if (!state.accessToken) {
+			elements.accessTokenStatus.textContent = "当前未保存访问令牌。保存后写入浏览器 localStorage，刷新后仍可用。";
+			return;
+		}
+		elements.accessTokenStatus.textContent = `当前已保存令牌：${getMaskedToken(state.accessToken)}（已自动用于后续请求）`;
+	}
+
+	function loadAccessTokenFromStorage() {
+		const storedToken = normalizeToken(localStorage.getItem(ACCESS_TOKEN_STORAGE_KEY));
+		state.accessToken = storedToken;
+		elements.accessTokenInput.value = storedToken;
+		renderAccessTokenStatus();
+	}
+
+	function saveAccessToken() {
+		const token = normalizeToken(elements.accessTokenInput.value);
+		if (!token) {
+			setNotice("访问令牌不能为空。", "error");
+			return;
+		}
+		state.accessToken = token;
+		localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, token);
+		elements.accessTokenInput.value = token;
+		renderAccessTokenStatus();
+		setNotice("访问令牌已保存。", "success");
+	}
+
+	function clearAccessToken() {
+		state.accessToken = "";
+		localStorage.removeItem(ACCESS_TOKEN_STORAGE_KEY);
+		elements.accessTokenInput.value = "";
+		renderAccessTokenStatus();
+		setNotice("访问令牌已清除。", "success");
+	}
+
+	function buildRequestHeaders(extraHeaders) {
+		const headers = new Headers(extraHeaders || undefined);
+		if (state.accessToken) {
+			headers.set("Authorization", `Bearer ${state.accessToken}`);
+		}
+		return headers;
+	}
+
+	function detailValue(value) {
+		return value === null || value === undefined || value === "" ? "-" : value;
+	}
+
+	function revokePreviewUrl(key) {
+		if (state[key]) {
+			URL.revokeObjectURL(state[key]);
+			state[key] = null;
+		}
+	}
+
+	function revokeSavedAudioObjectUrl() {
+		if (state.savedAudioObjectUrl) {
+			URL.revokeObjectURL(state.savedAudioObjectUrl);
+			state.savedAudioObjectUrl = null;
+		}
+	}
+
+	function bindLocalPreview(fileInput, audioElement, stateKey) {
+		const file = fileInput.files && fileInput.files[0];
+		revokePreviewUrl(stateKey);
+		if (!file) {
+			audioElement.removeAttribute("src");
+			audioElement.load();
+			return;
+		}
+		const objectUrl = URL.createObjectURL(file);
+		state[stateKey] = objectUrl;
+		audioElement.src = objectUrl;
+		audioElement.load();
+	}
+
+	function renderSpeakerRows(items) {
+		if (!items.length) {
+			elements.speakerTableBody.innerHTML = '<tr><td colspan="3" class="muted">暂无匹配数据</td></tr>';
+			return;
+		}
+
+		elements.speakerTableBody.innerHTML = items.map((item) => {
+			const badgeClass = item.is_temp ? "temp" : "fixed";
+			const badgeLabel = item.is_temp ? "临时" : "正式";
+			const active = state.selectedSpeakerId === item.speaker_id ? "true" : "false";
+			return `
+				<tr data-speaker-id="${item.speaker_id}" data-active="${active}">
+					<td>${item.speaker_id}</td>
+					<td><span class="pill ${badgeClass}">${badgeLabel}</span></td>
+					<td>${detailValue(item.real_speaker_id)}</td>
+				</tr>
+			`;
+		}).join("");
+
+		Array.from(elements.speakerTableBody.querySelectorAll("tr[data-speaker-id]")).forEach((row) => {
+			row.addEventListener("click", () => loadSpeakerDetail(row.dataset.speakerId));
+		});
+	}
+
+	function renderSpeakerDetail(item) {
+		const previousSpeakerId = state.selectedSpeakerId;
+		state.selectedSpeaker = item;
+		state.selectedSpeakerId = item ? item.speaker_id : null;
+		if (!item || previousSpeakerId !== state.selectedSpeakerId) {
+			revokeSavedAudioObjectUrl();
+			elements.savedAudioPlayer.removeAttribute("src");
+			elements.savedAudioPlayer.load();
+		}
+		elements.detailSpeakerId.textContent = item ? item.speaker_id : "-";
+		elements.detailIsTemp.textContent = item ? (item.is_temp ? "临时声纹" : "正式声纹") : "-";
+		elements.detailRealSpeakerId.textContent = item ? detailValue(item.real_speaker_id) : "-";
+		elements.detailStatus.textContent = item ? "已加载详情，可播放或删除" : "未选择记录";
+		elements.playSavedAudioButton.disabled = !item;
+		elements.deleteSpeakerButton.disabled = !item;
+		renderActiveRow();
+	}
+
+	function renderActiveRow() {
+		Array.from(elements.speakerTableBody.querySelectorAll("tr[data-speaker-id]")).forEach((row) => {
+			row.dataset.active = row.dataset.speakerId === state.selectedSpeakerId ? "true" : "false";
+		});
+	}
+
+	async function requestJson(url, options = {}) {
+		const requestOptions = {
+			...options,
+			headers: buildRequestHeaders(options.headers),
+		};
+		const response = await fetch(url, requestOptions);
+		const contentType = response.headers.get("content-type") || "";
+		const payload = contentType.includes("application/json") ? await response.json() : await response.text();
+		if (!response.ok) {
+			const detail = typeof payload === "string" ? payload : (payload.detail || payload.message || "请求失败");
+			throw new Error(detail);
+		}
+		return payload;
+	}
+
+	async function loadSpeakerList() {
+		const params = new URLSearchParams();
+		const filterValue = elements.filterSpeakerId.value.trim();
+		if (filterValue) {
+			params.set("speaker_id", filterValue);
+		}
+		params.set("offset", "0");
+		params.set("limit", String(Number(elements.listLimit.value) || 20));
+
+		setNotice("正在加载说话人列表...");
+		try {
+			const result = await requestJson(`${apiBase}/speakers?${params.toString()}`);
+			renderSpeakerRows(result.data || []);
+			setNotice(`列表加载完成，共 ${result.total} 条记录。`, "success");
+		} catch (error) {
+			renderSpeakerRows([]);
+			setNotice(`列表加载失败: ${error.message}`, "error");
+		}
+	}
+
+	async function loadSpeakerDetail(speakerId) {
+		setNotice(`正在加载 ${speakerId} 的详情...`);
+		try {
+			const result = await requestJson(`${apiBase}/speakers/${encodeURIComponent(speakerId)}`);
+			renderSpeakerDetail(result);
+			setNotice(`详情加载完成: ${speakerId}`, "success");
+		} catch (error) {
+			renderSpeakerDetail(null);
+			setNotice(`详情加载失败: ${error.message}`, "error");
+		}
+	}
+
+	async function playSavedAudio() {
+		if (!state.selectedSpeakerId) {
+			setNotice("请先选择说话人后再播放已保存音频。", "error");
+			return;
+		}
+		const audioUrl = `${apiBase}/speakers/${encodeURIComponent(state.selectedSpeakerId)}/audio?ts=${Date.now()}`;
+		revokeSavedAudioObjectUrl();
+		elements.savedAudioPlayer.removeAttribute("src");
+		elements.savedAudioPlayer.load();
+		try {
+			const response = await fetch(audioUrl, {
+				headers: buildRequestHeaders(),
+			});
+			if (!response.ok) {
+				const detail = await response.text();
+				throw new Error(detail || `音频获取失败(${response.status})`);
+			}
+			const audioBlob = await response.blob();
+			const objectUrl = URL.createObjectURL(audioBlob);
+			state.savedAudioObjectUrl = objectUrl;
+			elements.savedAudioPlayer.src = objectUrl;
+			elements.savedAudioPlayer.load();
+			await elements.savedAudioPlayer.play();
+			setNotice(`开始播放 ${state.selectedSpeakerId} 的已保存音频。`, "success");
+		} catch (error) {
+			setNotice(`音频播放失败: ${error.message}`, "error");
+		}
+	}
+
+	async function deleteSelectedSpeaker() {
+		if (!state.selectedSpeakerId) {
+			setNotice("请先选择要删除的说话人。", "error");
+			return;
+		}
+		const speakerId = state.selectedSpeakerId;
+		const confirmed = window.confirm(`确定删除 ${speakerId} 吗？`);
+		if (!confirmed) {
+			return;
+		}
+
+		setNotice(`正在删除 ${speakerId} ...`);
+		try {
+			await requestJson(`${apiBase}/speakers/${encodeURIComponent(speakerId)}`, {
+				method: "DELETE",
+			});
+			renderSpeakerDetail(null);
+			revokeSavedAudioObjectUrl();
+			elements.savedAudioPlayer.removeAttribute("src");
+			elements.savedAudioPlayer.load();
+			setNotice(`删除成功: ${speakerId}`, "success");
+			await loadSpeakerList();
+		} catch (error) {
+			setNotice(`删除失败: ${error.message}`, "error");
+		}
+	}
+
+	async function saveSpeaker() {
+		const speakerId = elements.registerSpeakerId.value.trim();
+		const file = elements.registerFile.files && elements.registerFile.files[0];
+		if (!speakerId) {
+			setNotice("保存前必须填写 speaker_id。", "error");
+			return;
+		}
+		if (!file) {
+			setNotice("保存前必须选择音频文件。", "error");
+			return;
+		}
+
+		const formData = new FormData();
+		formData.append("speaker_id", speakerId);
+		formData.append("is_temp", elements.registerIsTemp.checked ? "true" : "false");
+		const candidateIds = elements.registerCandidateIds.value.trim();
+		if (candidateIds) {
+			formData.append("candidate_speaker_ids", candidateIds);
+		}
+		formData.append("file", file);
+
+		setNotice(`正在保存 ${speakerId} ...`);
+		try {
+			const result = await requestJson(`${apiBase}/speakers`, {
+				method: "POST",
+				body: formData,
+			});
+			const association = result.real_speaker_id ? `，自动关联到 ${result.real_speaker_id}` : "";
+			setNotice(`保存完成: ${result.speaker_id}${association}`, "success");
+			await loadSpeakerList();
+			await loadSpeakerDetail(result.speaker_id);
+		} catch (error) {
+			setNotice(`保存失败: ${error.message}`, "error");
+		}
+	}
+
+	function renderIdentifyResult(result) {
+		if (!result.candidates || !result.candidates.length) {
+			elements.identifySummary.textContent = "未识别到符合条件的候选。";
+			elements.identifySummary.dataset.tone = "error";
+			elements.identifyCandidates.innerHTML = "";
+			return;
+		}
+
+		const matchLabel = result.speaker_id ? `最高匹配: ${result.speaker_id}` : "最高分低于阈值，未返回 speaker_id";
+		elements.identifySummary.textContent = `${matchLabel}，得分 ${result.score}`;
+		elements.identifySummary.dataset.tone = result.speaker_id ? "success" : "error";
+		elements.identifyCandidates.innerHTML = result.candidates.map((item, index) => `
+			<div class="candidate-item">
+				<strong>Top ${index + 1}: ${item.speaker_id}</strong>
+				<span class="muted">score = ${item.score}</span>
+			</div>
+		`).join("");
+	}
+
+	async function identifySpeaker() {
+		const speakerIds = elements.identifySpeakerIds.value.trim();
+		const file = elements.identifyFile.files && elements.identifyFile.files[0];
+		if (!speakerIds) {
+			setNotice("识别前必须填写候选 speaker_ids。", "error");
+			return;
+		}
+		if (!file) {
+			setNotice("识别前必须选择音频文件。", "error");
+			return;
+		}
+
+		const formData = new FormData();
+		formData.append("speaker_ids", speakerIds);
+		formData.append("top_k", String(Number(elements.identifyTopK.value) || 3));
+		formData.append("file", file);
+
+		setNotice("正在执行声纹识别...");
+		try {
+			const result = await requestJson(`${apiBase}/identify`, {
+				method: "POST",
+				body: formData,
+			});
+			renderIdentifyResult(result);
+			setNotice("识别完成。", "success");
+		} catch (error) {
+			elements.identifySummary.textContent = `识别失败: ${error.message}`;
+			elements.identifySummary.dataset.tone = "error";
+			elements.identifyCandidates.innerHTML = "";
+			setNotice(`识别失败: ${error.message}`, "error");
+		}
+	}
+
+	elements.saveAccessTokenButton.addEventListener("click", saveAccessToken);
+	elements.clearAccessTokenButton.addEventListener("click", clearAccessToken);
+	elements.refreshListButton.addEventListener("click", loadSpeakerList);
+	elements.playSavedAudioButton.addEventListener("click", playSavedAudio);
+	elements.deleteSpeakerButton.addEventListener("click", deleteSelectedSpeaker);
+	elements.saveSpeakerButton.addEventListener("click", saveSpeaker);
+	elements.identifyButton.addEventListener("click", identifySpeaker);
+	elements.registerFile.addEventListener("change", () => bindLocalPreview(elements.registerFile, elements.registerPreviewPlayer, "registerPreviewUrl"));
+	elements.identifyFile.addEventListener("change", () => bindLocalPreview(elements.identifyFile, elements.identifyPreviewPlayer, "identifyPreviewUrl"));
+
+	loadAccessTokenFromStorage();
+	loadSpeakerList();
+</script>
+</body>
+</html>

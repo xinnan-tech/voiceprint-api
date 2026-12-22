@@ -1,4 +1,46 @@
-__pycache__
-logs
-/data
+# Python 运行产物
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 测试与工具缓存
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# 运行时产物
+logs/
 *.log
+/data/
+/out/
+/tmp/
+/.snz1dp/
+
+# 本地配置与敏感信息（voiceprint.yaml 为提交模板，本地覆盖不提交）
+.env
+.env.*
+voiceprint.local.yaml
+
+# 音频/模型/数据库本地产物
+*.wav
+*.onnx
+*.db
+*.sqlite
+*.sqlite3
+
+# 操作系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/

@@ -1,0 +1,83 @@
+
+name: voiceprint-api
+version: 1.0.0
+
+# 镜像编译参数
+docker:
+  # 镜像名称
+  image: snz1.cn/3dspeaker/voiceprint
+  # 编译文件
+  file: Dockerfile
+  # 目标平台
+  platform:
+  - linux/amd64
+  - linux/arm64
+
+# 服务定义
+service:
+
+  # 端口定义
+  ports:
+  - 6008:6008
+
+  # GPU定义
+  gpu: all
+
+  # 运行时
+  runtime: nvidia
+
+  # 文件卷
+  volumes:
+  - data:/app/.modelscope:z
+
+  # 环境变量
+  envs:
+  - TZ=Asia/Shanghai
+  # 日志级别，默认为INFO，可选值包括DEBUG、INFO、WARNING、ERROR、CRITICAL
+  - LOGGING_LEVEL=INFO
+  # 禁用日志文件输出，仅直接输出到控制台
+  - LOGGING_DIR=disabled
+  # 监听端口，默认为6008
+  - LISTEN_PORT=6008
+  # 数据库连接配置，使用环境变量方式配置数据库连接信息
+  - DATABASE_URL="postgresql://{{ .Postgres.Admin.Username }}:{{ .Postgres.Admin.Password }}@{{ .Postgres.Host }}:{{ .Postgres.Port }}/voiceprint"
+  # 数据库连接池大小，默认为5
+  - DATABASE_POOL_SIZE=5
+  # 数据库连接池最大溢出数量，默认为10
+  - DATABASE_MAX_OVERFLOW=10
+  # 是否启用SQL回显，默认为false
+  - DATABASE_ECHO=false
+  # 相似度阈值，默认为0.4，范围为0到1，值越大表示更严格的匹配要求
+  - SIMILARITY_THRESHOLD=0.4
+  # 相同人识别的相似度阈值，默认为0.6，范围为0到1，值越大表示更严格的匹配要求
+  - SAMPLE_SIMILARITY_THRESHOLD=0.6
+  # 语音样本的采样率，默认为16000，单位为Hz
+  - TARGET_SAMPLE_RATE=16000
+  # 是否启用临时声纹自动清理，默认为true
+  - TEMP_VOICEPRINT_CLEANUP_ENABLED=true
+  # 临时声纹保留天数，默认为10天
+  - TEMP_VOICEPRINT_RETENTION_DAYS=10
+  # 临时声纹清理任务执行小时，默认为凌晨3点
+  - TEMP_VOICEPRINT_CLEANUP_HOUR=3
+  # 模型缓存目录，默认为/app/.modelscope
+  - MODELSCOPE_CACHE=/app/.modelscope
+  # 接口访问密钥
+  - ACCESS_APIKEY=snz1dp9527
+
+  # 心跳检查
+  healthcheck:
+    url: http://localhost:6008/voiceprint/health
+    interval: 10s
+    timeout: 30s
+    period: 60s
+    retries: 30
+
+  # 路由编排
+  ingress:
+  - strip-path: true
+    backend-port: 8005
+    read-timeout: 600000
+    write-timeout: 600000
+    webroot: /voiceprint
+    jwt:
+    - /taiyi/voiceprint
